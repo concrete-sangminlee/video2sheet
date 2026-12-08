@@ -199,6 +199,9 @@ pip install -e ".[dev]"
 pytest
 ```
 
+The tests run on Python 3.11, 3.12 and 3.13 without the piano extra, and on every pull
+request (`.github/workflows/tests.yml`).
+
 The benchmark needs a General MIDI soundfont (for example FluidR3_GM.sf2) and
 `pip install --no-deps tinysoundfont`:
 

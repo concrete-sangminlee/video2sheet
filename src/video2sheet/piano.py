@@ -13,7 +13,10 @@ from pathlib import Path
 
 from .notes import Note
 
-INSTALL_HINT = 'The piano model is not installed. Install it with: pip install "video2sheet[piano]"'
+INSTALL_HINT = (
+    "The piano model is not installed. Install PyTorch and the piano extra as the README describes "
+    '(pip install -e ".[piano]" from the project folder), or use --model general.'
+)
 
 
 def available() -> bool:

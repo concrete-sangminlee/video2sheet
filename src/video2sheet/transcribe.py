@@ -232,6 +232,17 @@ def transcribe(
 
     if model not in MODELS:
         raise ValueError(f"model must be one of {MODELS}, not {model!r}.")
+    if start is not None or end is not None:
+        import librosa
+
+        length = float(librosa.get_duration(path=str(path)))
+        if end is not None and end <= (start or 0.0):
+            raise ValueError("The end time must be later than the start time.")
+        if start is not None and start >= length:
+            raise ValueError(
+                f"The recording is {int(length // 60)}:{int(length % 60):02d} long, so there is nothing "
+                f"after {int(start // 60)}:{int(start % 60):02d}."
+            )
     if model == "auto":
         model = "piano" if piano.available() else "general"
     if model == "piano":
