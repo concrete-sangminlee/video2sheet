@@ -55,7 +55,7 @@ def analyze(notes: list[Note], time_signature: str | None = None, bpm: float | N
     search = time_signature
     if time_signature and time_signature not in ("2/4", "3/4", "4/4", "6/8", "9/8", "12/8"):
         if time_signature not in METERS:
-            raise ValueError(f"Unsupported time signature {time_signature!r}; use one of {sorted(METERS)}.")
+            raise ValueError(f"The time signature {time_signature} is not supported. Use one of: {', '.join(METERS)}.")
         per_bar, _, compound = METERS[time_signature]
         search = {2: "2/4", 3: "3/4", 4: "4/4", 5: "5/4", 6: "6/4"}[per_bar] if not compound else time_signature
     meters = estimate_meters(notes, bpm_hint=bpm, time_signature=search)

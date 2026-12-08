@@ -71,6 +71,25 @@ def test_score_is_engraved(tmp_path):
     assert "<svg" in render.write_html(svgs, tmp_path / "s.html", "Minuet").read_text()
 
 
+def test_bad_options_are_explained(recording, tmp_path, capsys):
+    out = str(tmp_path / "out")
+    for arguments, expected in [
+        (["--start", "9:00"], "nothing after 9:00"),
+        (["--start", "0:05", "--end", "0:02"], "end time must be later"),
+        (["--bpm", "900"], "between 30 and 300"),
+        (["--time", "7/8"], "Use one of: 2/4, 3/4"),
+        (["--key", "H major"], "Cannot read the key"),
+    ]:
+        assert cli.main(["quick", str(recording), "--model", "general", "-o", out, *arguments]) == 1
+        assert expected in capsys.readouterr().err
+
+
+def test_the_downloader_stays_quiet():
+    options = audio._options(None, None)
+    assert options["quiet"] and hasattr(options["logger"], "error")
+    assert "Check the address" in str(audio._explain(Exception("ERROR: Unable to download webpage: HTTP Error 404")))
+
+
 def test_a_pickup_bar_is_not_numbered(tmp_path):
     from test_notation import true_meter
 

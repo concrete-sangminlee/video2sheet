@@ -50,8 +50,17 @@ def parse_time(text: str | float | None) -> float | None:
     return seconds
 
 
+class _Quiet:
+    """Swallows the downloader's own messages; failures are explained by _explain instead."""
+
+    def debug(self, message: str) -> None:
+        pass
+
+    warning = error = debug
+
+
 def _options(cookies_from_browser: str | None, cookies: str | None) -> dict:
-    options: dict = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True}
+    options: dict = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True, "logger": _Quiet()}
     runtimes = {name: {} for name in ("deno", "node", "bun") if shutil.which(name)}
     if runtimes:
         options["js_runtimes"] = runtimes
@@ -77,6 +86,8 @@ def _explain(error: Exception) -> AudioError:
         return AudioError("This video is private, removed or not available in your region.")
     if "unsupported url" in lowered:
         return AudioError("This link is not a video page that can be downloaded.")
+    if "http error 404" in lowered or "unable to download webpage" in lowered:
+        return AudioError("Nothing could be loaded from this link. Check the address.")
     return AudioError(f"Could not get the video: {text.removeprefix('ERROR: ')}")
 
 

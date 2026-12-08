@@ -16,6 +16,7 @@ _HEADER = re.compile(r'<g [^>]*class="pgHead[^"]*">.*?</g>', re.DOTALL)
 # plain Unicode sign.
 _TEMPO_GLYPHS = {"\ueca5": "\u2669", "\ueca7": "\u266a", "\ueca3": "\U0001d15e", "\uecb7": "."}
 _MUSIC_TEXT = re.compile(r'<tspan font-family="[^"]*" font-size="(\d+)px">([^<]*)</tspan>')
+_XML_DECLARATION = re.compile(r"<\?xml[^>]*\?>")
 _BAR_NUMBER = re.compile(
     r'<g [^>]*class="mNum[^"]*">\s*<text[^>]*>\s*<tspan[^>]*>\s*<tspan[^>]*>(\d+)</tspan>\s*</tspan>\s*</text>\s*</g>'
 )
@@ -114,9 +115,7 @@ def write_pdf(svgs: list[str], path: Path, dpi: int = 200) -> Path:
 def write_html(svgs: list[str], path: Path, title: str) -> Path:
     """Save a single self-contained web page showing every page of the score."""
     safe_title = _escape(title)
-    body = "\n".join(
-        f'<section class="page">{re.sub(r"<\?xml[^>]*\?>", "", svg)}</section>' for svg in svgs
-    )
+    body = "\n".join(f'<section class="page">{_XML_DECLARATION.sub("", svg)}</section>' for svg in svgs)
     path.write_text(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{safe_title}</title>"

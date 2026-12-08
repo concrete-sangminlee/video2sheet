@@ -37,6 +37,10 @@ METERS: dict[str, tuple[int, Fraction, bool]] = {
 }
 
 
+def _unsupported(time_signature: str) -> str:
+    return f"The time signature {time_signature} is not supported. Use one of: {', '.join(METERS)}."
+
+
 @dataclass
 class Attack:
     """All notes struck together."""
@@ -76,7 +80,7 @@ class Meter:
     def written_as(self, time_signature: str) -> "Meter":
         """The same beats and bar lines under another time signature, e.g. 3/4 written as 3/8."""
         if time_signature not in METERS:
-            raise ValueError(f"Unsupported time signature {time_signature!r}; use one of {sorted(METERS)}.")
+            raise ValueError(_unsupported(time_signature))
         per_bar, _, compound = METERS[time_signature]
         if per_bar != self.beats_per_bar or compound != self.compound:
             raise ValueError(
@@ -356,8 +360,10 @@ def _readings(
     events = attacks(notes)
     if len(events) < 4:
         raise ValueError("Too few notes to find a beat.")
+    if bpm_hint is not None and not 30 <= bpm_hint <= 300:
+        raise ValueError(f"A tempo of {bpm_hint:g} beats per minute is out of range. Give one between 30 and 300.")
     if time_signature is not None and time_signature not in METERS:
-        raise ValueError(f"Unsupported time signature {time_signature!r}; use one of {sorted(METERS)}.")
+        raise ValueError(_unsupported(time_signature))
 
     env = _envelope(events)
     times = np.array([e.time for e in events])
@@ -410,7 +416,7 @@ def _readings(
                         )
                     )
     if not results:
-        raise ValueError("Could not track a beat in these notes.")
+        raise ValueError("No steady beat could be found in these notes. Try another tempo, or leave the tempo out.")
     return results
 
 
