@@ -132,6 +132,15 @@ TOOLS = [
                     "description": "MIDI pitch (60 = middle C) below which notes go to the left hand. Omit to let the split follow the music.",
                 },
                 "max_notes_per_hand": {"type": "integer", "description": "Largest chord to write in one hand, 1 to 6. Default 4."},
+                "voices": {
+                    "type": "integer",
+                    "enum": [1, 2],
+                    "description": (
+                        "2 (default) gives a note that is held while others move its own voice on the staff, so it "
+                        "keeps its length. Use 1 when the result reports many bars with two voices and they look "
+                        "cluttered: on recordings with pedal or reverb, ringing notes can pass for held ones."
+                    ),
+                },
                 "min_velocity": {"type": "integer", "description": "Leave out notes quieter than this (1 to 127), to thin a cluttered score. Default 0."},
                 "transpose": {"type": "integer", "description": "Semitones to move every note, for example 12 for an octave up. Default 0."},
                 "pickup": {"type": "boolean", "description": "Force the opening to be written as a pickup bar (true) or a full bar (false). Omit to decide from the music."},
@@ -209,7 +218,10 @@ def _pitch_text(score: notation.WrittenScore, pitches: tuple[int, ...]) -> str:
 
 
 def describe_bars(score: notation.WrittenScore, first: int, last: int) -> str:
-    """List bars note by note, e.g. `bar 2 | RH: C5:q D5:e E5:e. F5:s E5:e | LH: [G2 D3]:h.`"""
+    """List bars note by note, e.g. `bar 2 | RH: C5:q D5:e E5:e. F5:s E5:e | LH: [G2 D3]:h.`
+
+    A staff with two voices in a bar lists both, upper first: `RH: r:e G4:s C5:s / r:s E4:e.~ E4:q`.
+    """
     offset = 0 if score.pickup else 1
     labels = ["RH", "LH"] if len(score.bars) == 2 else ["  "]
     lines = []
@@ -218,12 +230,16 @@ def describe_bars(score: notation.WrittenScore, first: int, last: int) -> str:
         if not 0 <= index < len(score.bars[0]):
             continue
         parts = []
-        for label, staff in zip(labels, score.bars):
-            symbols = [
-                f"{_pitch_text(score, s.pitches)}:{_length_name(s.end - s.start)}{'~' if s.tie_to_next else ''}"
-                for s in staff[index]
+        for label, voices in zip(labels, score.voices):
+            written = [
+                " ".join(
+                    f"{_pitch_text(score, s.pitches)}:{_length_name(s.end - s.start)}{'~' if s.tie_to_next else ''}"
+                    for s in voice[index]
+                )
+                for voice in voices
+                if voice[index] is not None
             ]
-            parts.append(f"{label}: " + " ".join(symbols))
+            parts.append(f"{label}: " + " / ".join(written))
         lines.append(f"bar {number} | " + " | ".join(parts))
     return "\n".join(lines)
 
@@ -317,6 +333,7 @@ def _build_score(job: Job, arguments: dict) -> ToolResult:
         arrangement=arguments.get("arrangement", "piano"),
         split_pitch=arguments.get("split_pitch"),
         max_notes_per_hand=max(1, min(6, arguments.get("max_notes_per_hand", 4))),
+        voices=arguments.get("voices", 2),
         min_velocity=arguments.get("min_velocity", 0),
         transpose=arguments.get("transpose", 0),
         pickup=arguments.get("pickup"),

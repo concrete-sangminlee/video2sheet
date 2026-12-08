@@ -16,6 +16,9 @@ _HEADER = re.compile(r'<g [^>]*class="pgHead[^"]*">.*?</g>', re.DOTALL)
 # plain Unicode sign.
 _TEMPO_GLYPHS = {"\ueca5": "\u2669", "\ueca7": "\u266a", "\ueca3": "\U0001d15e", "\uecb7": "."}
 _MUSIC_TEXT = re.compile(r'<tspan font-family="[^"]*" font-size="(\d+)px">([^<]*)</tspan>')
+_BAR_NUMBER = re.compile(
+    r'<g [^>]*class="mNum[^"]*">\s*<text[^>]*>\s*<tspan[^>]*>\s*<tspan[^>]*>(\d+)</tspan>\s*</tspan>\s*</text>\s*</g>'
+)
 
 
 def _escape(text: str) -> str:
@@ -59,6 +62,9 @@ def render_svg(musicxml: str | Path, title: str = "", subtitle: str = "", scale:
     pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
     if pages and title:
         pages[0] = _HEADER.sub(lambda _: _header(title, subtitle), pages[0], count=1)
+    if pages and any(match.group(1) == "0" for match in _BAR_NUMBER.finditer(pages[0])):
+        # A pickup bar has no number, and the tempo mark above it runs into the number of bar 1.
+        pages[0] = _BAR_NUMBER.sub(lambda m: "" if m.group(1) in ("0", "1") else m.group(0), pages[0])
     return pages
 
 
@@ -72,7 +78,10 @@ def svg_to_png(svg: str, width: int = 1240) -> bytes:
             return match.group(0)
         for glyph, sign in _TEMPO_GLYPHS.items():
             text = text.replace(glyph, sign)
-        return f'<tspan font-size="{int(match.group(1)) * 9 // 16}px">{text.replace(" ", "")}</tspan>'
+        size = int(match.group(1)) * 9 // 16
+        note, dot, _ = text.replace(" ", "").partition(".")
+        dot = f'<tspan dx="-{size // 4}">.</tspan>' if dot else ""  # tuck the dot of a dotted note against it
+        return f'<tspan font-size="{size}px">{note}{dot}</tspan>'
 
     svg = _MUSIC_TEXT.sub(plain, svg)
     return bytes(resvg_py.svg_to_bytes(svg_string=svg, width=width, background="#ffffff"))

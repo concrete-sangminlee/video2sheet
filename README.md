@@ -23,18 +23,21 @@ There are two ways to run it:
 ## What to expect
 
 It works best on **solo piano**. On the built-in test set (nine short public-domain
-pieces, performed with human-like timing and rendered with a piano soundfont) the
-piano model finds every note, and when the bar lines are right every note is
-written in exactly the right place:
+pieces, performed with human-like timing and rendered with a piano soundfont):
 
-| Note model | Notes found (F1) | Key right | Meter exact | Meter readable | Notes in the right place |
-| --- | --- | --- | --- | --- | --- |
-| `piano` (optional extra) | 1.00 | 9 / 9 | 6 / 9 | 8 / 9 | 100% (7 pieces) |
-| `general` (built in) | 0.90 | 9 / 9 | 5 / 9 | 8 / 9 | 92% (6 pieces) |
+| Note model | Notes found (F1) | Key right | Meter exact | Meter readable | Notes in the right place | Right length |
+| --- | --- | --- | --- | --- | --- | --- |
+| `piano` (optional extra) | 1.00 | 9 / 9 | 6 / 9 | 8 / 9 | 100% (7 pieces) | 98% |
+| `general` (built in) | 0.90 | 9 / 9 | 5 / 9 | 8 / 9 | 92% (6 pieces) | 84% |
 
 "Readable" means the score is correct but written another way than the original,
 for example 4/4 with eighth notes where the composer wrote 2/4 with sixteenths.
-"Notes in the right place" is measured on the pieces whose bar lines match.
+The last two columns are measured on the pieces whose bar lines match: is each note
+in the right spot of the right bar, and does it have the right note value.
+
+When it is told the time signature and tempo (`--time`, `--bpm`, or the agent working
+them out), the piano model gets the bars right in all nine pieces, with every note in
+place and 98% of them the right length.
 
 These are clean recordings of simple pieces. Real videos are harder:
 
@@ -43,7 +46,10 @@ These are clean recordings of simple pieces. Real videos are harder:
   and `--bpm` fix most cases, and the command prints its second guess.
 - **Songs with a band or vocals** come out as a rough piano reduction of everything
   that sounds, not as an arrangement.
-- **Each hand gets one voice.** A held bass note under moving chords is shortened.
+- **Each staff has at most two voices.** A note held while others move keeps its length;
+  three independent lines in one hand do not. Where the pedal or the room makes notes
+  ring on, held notes can be overdone: `--one-voice` turns second voices off.
+- **The split between the hands is a guess** based on what fits under each hand.
 - No dynamics, pedal marks, fingering or lyrics.
 - Nothing here has been checked against a real YouTube download yet (see below).
 
@@ -108,7 +114,8 @@ Options for both commands (`--help` lists all):
 
 `make` also takes `--hint "..."` (anything else worth knowing, repeatable) and
 `--budget 3` (the most the agent may spend on the job, in dollars at list prices).
-`quick` also takes `--finest 8th|16th|32nd`, `--no-triplets` and `--split PITCH`.
+`quick` also takes `--finest 8th|16th|32nd`, `--no-triplets`, `--split PITCH` and
+`--one-voice`.
 
 ## The agent
 
@@ -177,7 +184,8 @@ the page reads well.
    bass notes, long notes and chord changes fall on its strong beats.
 3. **Find the key** – from which pitches sound most.
 4. **Write it down** – notes are snapped to the beat grid, split between the hands,
-   spelled for the key (F♯ or G♭), and cut with ties wherever a note would hide the beat.
+   given a second voice where one is held under another, spelled for the key (F♯ or
+   G♭), and cut with ties wherever a note would hide the beat.
 5. **Engrave** – [music21](https://github.com/cuthbertLab/music21) writes MusicXML and
    [Verovio](https://www.verovio.org) draws the pages.
 
@@ -197,6 +205,9 @@ The benchmark needs a General MIDI soundfont (for example FluidR3_GM.sf2) and
 ```bash
 V2S_SOUNDFONT=/path/to/FluidR3_GM.sf2 python benchmarks/run.py --model piano
 ```
+
+Add `--given-meter` to tell it each piece's time signature and tempo, which measures
+the notation on its own.
 
 ## Credits
 

@@ -40,6 +40,8 @@ half or double tempo, or write_as with another beat value.
    - Many accidentals in every bar point to the wrong key signature; try the relative or a \
 neighbouring key.
    - Is either hand full of ledger lines or stretches no hand can reach? Adjust split_pitch.
+   - Is a staff crowded with a second voice that is mostly rests and ties, bar after bar? Ringing \
+notes (pedal, reverb) are passing for held ones: build with voices 1 and keep whichever reads better.
    - Does the opening start with a short upbeat? Check the pickup.
 5. When something looks off, build the alternative and compare the two honestly. Keep the one that \
 reads better. find_rhythm lets you test a meter or tempo the list does not offer.
