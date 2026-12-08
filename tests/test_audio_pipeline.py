@@ -1,0 +1,102 @@
+import json
+
+import pytest
+
+import synth
+from pieces import BY_NAME
+from video2sheet import audio, cli, render
+from video2sheet.audio import AudioError, is_url, local_audio, parse_time
+from video2sheet.notation import ScoreOptions, build_score
+from video2sheet.harmony import parse_key
+from video2sheet.pipeline import Choices, analyze, run
+from video2sheet.rhythm import constant_meter
+from video2sheet.transcribe import transcribe, transcribe_general
+
+
+@pytest.fixture(scope="module")
+def recording(tmp_path_factory):
+    path = tmp_path_factory.mktemp("audio") / "twinkle_twinkle.wav"
+    synth.render(synth.twinkle(bpm=100), path)
+    return path
+
+
+def test_times_and_links_are_read():
+    assert parse_time("90") == 90
+    assert parse_time("1:30") == 90
+    assert parse_time("1:02:03") == 3723
+    assert parse_time(None) is None
+    with pytest.raises(AudioError):
+        parse_time("soon")
+    assert is_url("https://www.youtube.com/watch?v=abc")
+    assert not is_url("song.mp3")
+
+
+def test_download_problems_are_explained():
+    blocked = audio._explain(Exception("ERROR: [youtube] abc: Sign in to confirm you're not a bot."))
+    assert "--cookies-from-browser" in str(blocked)
+    assert "ffmpeg" in str(audio._explain(Exception("ERROR: ffprobe and ffmpeg not found")))
+    assert "private" in str(audio._explain(Exception("ERROR: Private video"))).lower()
+
+
+def test_missing_or_unreadable_files_are_explained(tmp_path):
+    with pytest.raises(AudioError, match="no file"):
+        local_audio(str(tmp_path / "nothing.wav"))
+    text = tmp_path / "notes.txt"
+    text.write_text("not audio")
+    with pytest.raises(AudioError, match="could not be read"):
+        local_audio(str(text))
+
+
+def test_general_model_hears_the_tune(recording):
+    truth = synth.twinkle(bpm=100)
+    notes = transcribe_general(recording)
+    found = sum(any(n.pitch == t.pitch and abs(n.start - t.start) < 0.06 for n in notes) for t in truth)
+    assert found / len(truth) > 0.85
+    trimmed, model = transcribe(recording, "general", start=5.0, end=10.0)
+    assert model == "general"
+    assert trimmed and all(4.9 <= n.start <= 10.1 for n in trimmed)
+    with pytest.raises(ValueError):
+        transcribe(recording, "banjo")
+
+
+def test_score_is_engraved(tmp_path):
+    piece = BY_NAME["minuet_in_g"]
+    notes = piece.perform()
+    score = build_score(notes, constant_meter(notes, 120, "3/4", 0.6), parse_key("G major"), ScoreOptions(title="Minuet"))
+    svgs = render.render_svg(score.write_musicxml(tmp_path / "s.musicxml"), title="Minuet & Trio", subtitle="J. S. Bach")
+    assert len(svgs) == 1 and "Minuet &amp; Trio" in svgs[0] and "J. S. Bach" in svgs[0]
+    assert render.svg_to_png(svgs[0], width=600)[:8] == b"\x89PNG\r\n\x1a\n"
+    assert render.write_pdf(svgs, tmp_path / "s.pdf").read_bytes()[:4] == b"%PDF"
+    assert "<svg" in render.write_html(svgs, tmp_path / "s.html", "Minuet").read_text()
+
+
+def test_unusual_time_signatures_reuse_the_search(recording):
+    notes = BY_NAME["fur_elise"].perform(humanize=1.0)
+    analysis = analyze(notes, time_signature="3/8")
+    assert analysis.meters[0].time_signature == "3/8"
+    assert analysis.meters[0].bpm == pytest.approx(120, rel=0.03)
+    with pytest.raises(ValueError):
+        analyze(notes, time_signature="7/8")
+
+
+def test_whole_job_writes_every_file(recording, tmp_path):
+    messages = []
+    result = run(str(recording), tmp_path / "out", Choices(model="general", key="C major"), log=messages.append)
+    for name in ("musicxml", "midi", "pdf", "html", "notes", "performance_midi", "summary"):
+        assert result.files[name].stat().st_size > 0
+    assert result.pages and all(page.exists() for page in result.pages)
+    summary = json.loads(result.files["summary"].read_text())
+    assert summary["title"] == "Twinkle Twinkle"
+    assert summary["key"] == "C major"
+    assert summary["meter"]["time_signature"] in ("4/4", "2/4")
+    assert summary["meter"]["bpm"] == pytest.approx(100, rel=0.05)
+    assert messages
+
+
+def test_command_line(recording, tmp_path, capsys):
+    code = cli.main(["quick", str(recording), "-o", str(tmp_path / "cli"), "--model", "general", "--time", "4/4", "--bpm", "100"])
+    assert code == 0
+    assert "4/4" in capsys.readouterr().out
+    assert (tmp_path / "cli" / "score.pdf").exists()
+    assert cli.main(["quick", str(tmp_path / "missing.wav")]) == 1
+    assert "no file" in capsys.readouterr().err
