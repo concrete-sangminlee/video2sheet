@@ -85,11 +85,17 @@ class Meter:
             )
         return Meter(self.beats, time_signature, self.downbeat, self.bpm, self.score, dict(self.details))
 
-    def summary(self) -> dict:
+    def first_bar_line(self, after: float = 0.0) -> float:
+        """Time of the first bar line at or just before `after` seconds (the music's first note)."""
+        bar_lines = self.beats[self.downbeat % self.beats_per_bar :: self.beats_per_bar]
+        later = bar_lines[bar_lines >= after - 0.05]
+        return float(later[0] if len(later) else bar_lines[-1])
+
+    def summary(self, first_note: float = 0.0) -> dict:
         return {
             "time_signature": self.time_signature,
             "bpm": round(self.bpm, 1),
-            "first_downbeat_s": round(float(self.beats[self.downbeat % self.beats_per_bar]), 2),
+            "first_bar_line_s": round(self.first_bar_line(first_note), 2),
             "score": round(self.score, 3),
             **self.details,
         }

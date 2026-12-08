@@ -7,8 +7,18 @@ it writes a piano score as PDF, MusicXML and MIDI.
 
 *Transcribed by `video2sheet quick` from a piano recording; nothing was edited by hand.*
 
-> **Status:** the transcription pipeline and the `quick` command are in place. The AI
-> agent that reviews and corrects the score is the next step.
+There are two ways to run it:
+
+- **`video2sheet make`** hands the job to a Claude agent. It reads the video's title and
+  description, picks the note model, compares several readings of the rhythm, looks at
+  the engraved pages, tries again where they look wrong, and tells you how far to trust
+  the result. Needs a Claude API account.
+- **`video2sheet quick`** does one pass with the best automatic guess. Free, offline
+  once the audio is on disk, and you correct it yourself with `--time`, `--bpm`, `--key`.
+
+> **Status:** `quick` is measured on the benchmark below. `make` is complete and tested
+> against a scripted copy of the Claude API, but has not yet been run against the real
+> service, and no real YouTube download has been tried (see the notes on each below).
 
 ## What to expect
 
@@ -29,8 +39,8 @@ for example 4/4 with eighth notes where the composer wrote 2/4 with sixteenths.
 These are clean recordings of simple pieces. Real videos are harder:
 
 - **The beat is the weak point.** Free tempo, long intros and pieces built on triplets
-  can be barred wrongly. `--time` and `--bpm` fix most cases; the command prints its
-  second guess.
+  can be barred wrongly. This is what the agent in `make` is for; with `quick`, `--time`
+  and `--bpm` fix most cases, and the command prints its second guess.
 - **Songs with a band or vocals** come out as a rough piano reduction of everything
   that sounds, not as an arrangement.
 - **Each hand gets one voice.** A held bass note under moving chords is shortened.
@@ -58,9 +68,17 @@ pip install -e ".[piano]"
 
 ## Use
 
+With the agent (sign in first, see [The agent](#the-agent)):
+
 ```bash
-video2sheet quick "https://www.youtube.com/watch?v=..."
+video2sheet make "https://www.youtube.com/watch?v=..."
 ```
+
+```bash
+video2sheet make recording.mp3 --hint "a slow waltz, played with a lot of rubato"
+```
+
+Without it:
 
 ```bash
 video2sheet quick recording.mp3 --time 3/4 --key "G major"
@@ -74,19 +92,66 @@ Results go to `output/<name>/`:
 | `score.html` | the same pages in one web page |
 | `score.musicxml` | open this in MuseScore, Sibelius, Dorico or Finale to edit |
 | `score.mid` | the score as written, to listen to |
-| `performance.mid`, `notes.json` | the notes as played, before they were fitted to bars |
-| `summary.json` | what was detected, and the alternatives that were considered |
+| `report.md` | `make` only: what the agent chose, its confidence, and the bars to check |
+| `performance.mid`, `notes.json` | `quick` only: the notes as played, before they were fitted to bars |
+| `summary.json` | `quick` only: what was detected, and the alternatives that were considered |
 
-Useful options (`video2sheet quick --help` lists all):
+Options for both commands (`--help` lists all):
 
 | Option | Meaning |
 | --- | --- |
 | `--model piano\|general` | note model; default uses `piano` when installed |
 | `--start 0:30 --end 2:15` | transcribe only part of the recording |
-| `--time 6/8`, `--bpm 60`, `--key "A minor"` | fix what was guessed wrongly |
-| `--finest 8th\|16th\|32nd` | shortest note value to write |
+| `--time 6/8`, `--bpm 60`, `--key "A minor"` | what you already know; `quick` obeys, the agent starts from it |
 | `--melody` | only the top line, on one staff |
 | `--cookies-from-browser chrome` | use your browser's sign-in if the site asks for one |
+
+`make` also takes `--hint "..."` (anything else worth knowing, repeatable) and
+`--budget 3` (the most the agent may spend on the job, in dollars at list prices).
+`quick` also takes `--finest 8th|16th|32nd`, `--no-triplets` and `--split PITCH`.
+
+## The agent
+
+`make` runs a [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview)
+session. Anthropic hosts the agent's reasoning loop; every tool it uses runs on your
+computer. It has six tools: look up the video's details, detect the notes, re-rank the
+rhythm with a meter or tempo of its choosing, build the score, look at pages or bars, and
+finish with a verdict.
+
+Sign in once, with either of these:
+
+```bash
+ant auth login
+```
+
+```bash
+export ANTHROPIC_API_KEY=...
+```
+
+The first run creates the agent in your account and saves its ID in
+`~/.video2sheet/agent.json`; later runs reuse it, and it is updated in place when a new
+version of this package changes its instructions. `video2sheet setup` does the same
+without transcribing anything, and `video2sheet setup --new` starts over with a new
+agent (after deleting the old one, or switching accounts).
+
+What you should know before using it:
+
+- **What leaves your computer.** The link (or the file's name, without its folder); the
+  video's title, uploader, description and tags; the detected notes as text; images of
+  the draft score; and whatever you put in the options. The audio is never uploaded.
+- **Cost.** You pay Anthropic for the model's tokens plus a charge for the time the
+  session is running. `--budget` (default $3) stops the session when that much has been
+  spent; the last draft is still saved. The command prints what the run cost when the
+  API reports it.
+- **History.** Anthropic keeps each session's transcript until you delete it. The
+  command prints a link to it, which is also the place to see what the agent did.
+- **Beta.** Managed Agents is a beta service and may change.
+- **Not yet run for real.** The session loop is tested against a scripted copy of the
+  API and against the SDK's own request checks, but the development machine had no
+  Claude API account, so how well the agent's judgement improves a score is unmeasured.
+  Treat the first runs as a trial and read `report.md`.
+- The agent cannot hear the recording. It judges whether the page reads like music and
+  agrees with the detected notes, and says so in its report.
 
 ### About video links
 
@@ -100,6 +165,9 @@ Only transcribe music you have the right to: your own playing, public-domain wor
 or recordings whose owner allows it. A site's terms of use may restrict downloading.
 
 ## How it works
+
+The agent and `quick` use the same five steps; the agent repeats the last three until
+the page reads well.
 
 1. **Listen** – a neural network turns the audio into notes (pitch, start, end).
    `piano` is [Transkun](https://github.com/Yujia-Yan/Transkun); `general` is

@@ -9,6 +9,7 @@ description = "AI agent that generates sheet music (score) from a YouTube video 
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "anthropic>=2.18",
     "librosa>=0.10.2",
     "music21>=9.3",
     "numpy>=1.26",
