@@ -1,0 +1,80 @@
+import numpy as np
+import pytest
+
+from pieces import BY_NAME
+from video2sheet.rhythm import METERS, constant_meter, estimate_meters
+
+
+def first_downbeat(piece):
+    return 0.6 + float(piece.pickup) * 60 / piece.qpm
+
+
+def downbeats(meter):
+    return meter.beats[meter.downbeat % meter.beats_per_bar :: meter.beats_per_bar]
+
+
+@pytest.mark.parametrize(
+    "name, time_signature, bpm",
+    [
+        ("ode_to_joy", "4/4", 120),
+        ("minuet_in_g", "3/4", 120),
+        ("greensleeves", "6/8", 60),
+        ("amazing_grace", "3/4", 90),
+    ],
+)
+def test_meter_tempo_and_bar_lines_are_found(name, time_signature, bpm):
+    piece = BY_NAME[name]
+    meter = estimate_meters(piece.perform(humanize=1.0, seed=5))[0]
+    assert meter.time_signature == time_signature
+    assert meter.bpm == pytest.approx(bpm, rel=0.03)
+    assert np.min(np.abs(downbeats(meter) - first_downbeat(piece))) < 0.08
+
+
+def test_a_close_call_keeps_the_right_reading_among_the_alternatives():
+    """Fur Elise is in 3/8; its stream of even notes can also be heard in four. The
+    right reading (three beats at 120, the same bars as 3/8) must stay on offer."""
+    piece = BY_NAME["fur_elise"]
+    meters = estimate_meters(piece.perform(humanize=1.0, seed=5))
+    assert any(
+        m.time_signature == "3/4"
+        and m.bpm == pytest.approx(120, rel=0.03)
+        and np.min(np.abs(downbeats(m) - first_downbeat(piece))) < 0.08
+        for m in meters
+    )
+
+
+def test_a_given_time_signature_and_tempo_are_respected():
+    piece = BY_NAME["bach_prelude_c"]
+    meter = estimate_meters(piece.perform(humanize=1.0), bpm_hint=72, time_signature="4/4")[0]
+    assert meter.time_signature == "4/4"
+    assert meter.bpm == pytest.approx(72, rel=0.03)
+
+
+def test_alternatives_are_distinct_and_ranked():
+    meters = estimate_meters(BY_NAME["twinkle"].perform(humanize=1.0))
+    assert len(meters) >= 3
+    assert [m.score for m in meters] == sorted((m.score for m in meters), reverse=True)
+    assert len({(m.time_signature, round(m.bpm), m.downbeat) for m in meters}) == len(meters)
+
+
+def test_written_as_keeps_the_bars():
+    piece = BY_NAME["fur_elise"]
+    meter = estimate_meters(piece.perform(humanize=1.0))[0]
+    rewritten = meter.written_as("3/8")
+    assert rewritten.beat_quarters * 2 == meter.beat_quarters
+    assert rewritten.beats is meter.beats
+    with pytest.raises(ValueError):
+        meter.written_as("6/8")
+
+
+def test_constant_meter_maps_time_to_beats():
+    notes = BY_NAME["twinkle"].perform()
+    meter = constant_meter(notes, 100, "4/4", 0.6)
+    position = meter.position(np.array([0.6, 1.2, 3.0]))
+    assert np.allclose(position - position[0], [0, 1, 4])
+    assert (round(float(position[0])) - meter.downbeat) % METERS["4/4"][0] == 0
+
+
+def test_too_few_notes_is_an_error():
+    with pytest.raises(ValueError):
+        estimate_meters(BY_NAME["twinkle"].perform()[:2])

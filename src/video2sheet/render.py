@@ -1,0 +1,121 @@
+"""Engrave MusicXML into pages: SVG with Verovio, then PNG and PDF."""
+
+from __future__ import annotations
+
+import io
+import re
+from pathlib import Path
+
+# A4 at Verovio's unit of a tenth of a millimetre.
+_PAGE_WIDTH, _PAGE_HEIGHT = 2100, 2970
+
+
+_HEADER = re.compile(r'<g [^>]*class="pgHead[^"]*">.*?</g>', re.DOTALL)
+# Verovio draws the note in a tempo mark with its music font, embedded in the SVG as a web
+# font. The rasterizer cannot use embedded fonts, so for PNG and PDF the note becomes the
+# plain Unicode sign.
+_TEMPO_GLYPHS = {"\ueca5": "\u2669", "\ueca7": "\u266a", "\ueca3": "\U0001d15e", "\uecb7": "."}
+_MUSIC_TEXT = re.compile(r'<tspan font-family="[^"]*" font-size="(\d+)px">([^<]*)</tspan>')
+
+
+def _escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _header(title: str, subtitle: str) -> str:
+    """Title centred, subtitle under it on the right, in Verovio's page coordinates."""
+    lines = [f'<text x="9500" y="430" text-anchor="middle" font-size="600px">{_escape(title)}</text>']
+    if subtitle.strip():
+        lines.append(
+            f'<text x="19000" y="900" text-anchor="end" font-size="290px" font-style="italic">{_escape(subtitle)}</text>'
+        )
+    return '<g class="pgHead">' + "".join(lines) + "</g>"
+
+
+def render_svg(musicxml: str | Path, title: str = "", subtitle: str = "", scale: int = 40) -> list[str]:
+    """Engrave a MusicXML file. Returns one SVG document per page."""
+    import verovio
+
+    toolkit = verovio.toolkit()
+    toolkit.setOptions(
+        {
+            "pageWidth": _PAGE_WIDTH,
+            "pageHeight": _PAGE_HEIGHT,
+            "scale": scale,
+            "pageMarginTop": 100,
+            "pageMarginBottom": 100,
+            "pageMarginLeft": 100,
+            "pageMarginRight": 100,
+            "footer": "none",
+            "header": "auto",
+            "breaks": "auto",
+            "mnumInterval": 1,  # number every bar, so a bar can be referred to
+            "svgViewBox": True,
+        }
+    )
+    data = Path(musicxml).read_text(encoding="utf-8") if isinstance(musicxml, Path) else musicxml
+    if not toolkit.loadData(data):
+        raise ValueError("The engraver could not read this MusicXML.")
+    pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
+    if pages and title:
+        pages[0] = _HEADER.sub(lambda _: _header(title, subtitle), pages[0], count=1)
+    return pages
+
+
+def svg_to_png(svg: str, width: int = 1240) -> bytes:
+    """Rasterize one page on a white background."""
+    import resvg_py
+
+    def plain(match: re.Match) -> str:
+        text = match.group(2)
+        if not any(glyph in text for glyph in _TEMPO_GLYPHS):
+            return match.group(0)
+        for glyph, sign in _TEMPO_GLYPHS.items():
+            text = text.replace(glyph, sign)
+        return f'<tspan font-size="{int(match.group(1)) * 9 // 16}px">{text.replace(" ", "")}</tspan>'
+
+    svg = _MUSIC_TEXT.sub(plain, svg)
+    return bytes(resvg_py.svg_to_bytes(svg_string=svg, width=width, background="#ffffff"))
+
+
+def write_pages(svgs: list[str], directory: Path, stem: str = "page", width: int = 1240) -> list[Path]:
+    """Save every page as SVG and PNG. Returns the PNG paths."""
+    directory.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for number, svg in enumerate(svgs, start=1):
+        (directory / f"{stem}-{number}.svg").write_text(svg, encoding="utf-8")
+        png = directory / f"{stem}-{number}.png"
+        png.write_bytes(svg_to_png(svg, width))
+        paths.append(png)
+    return paths
+
+
+def write_pdf(svgs: list[str], path: Path, dpi: int = 200) -> Path:
+    """Save all pages as one PDF (pages are images at the given resolution)."""
+    from PIL import Image
+
+    width = round(_PAGE_WIDTH / 254 * dpi)
+    pages = [Image.open(io.BytesIO(svg_to_png(svg, width))).convert("RGB") for svg in svgs]
+    if not pages:
+        raise ValueError("Nothing to write: the score has no pages.")
+    pages[0].save(str(path), "PDF", resolution=float(dpi), save_all=True, append_images=pages[1:])
+    return path
+
+
+def write_html(svgs: list[str], path: Path, title: str) -> Path:
+    """Save a single self-contained web page showing every page of the score."""
+    safe_title = _escape(title)
+    body = "\n".join(
+        f'<section class="page">{re.sub(r"<\?xml[^>]*\?>", "", svg)}</section>' for svg in svgs
+    )
+    path.write_text(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{safe_title}</title>"
+        "<style>body{margin:0;background:#e9e9e4;font-family:system-ui,sans-serif}"
+        ".page{background:#fff;max-width:900px;margin:24px auto;box-shadow:0 1px 6px rgba(0,0,0,.25)}"
+        ".page svg{display:block;width:100%;height:auto}"
+        "@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;page-break-after:always}}"
+        f"</style></head><body>\n{body}\n</body></html>\n",
+        encoding="utf-8",
+    )
+    return path
