@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -68,6 +69,17 @@ def test_score_is_engraved(tmp_path):
     assert render.svg_to_png(svgs[0], width=600)[:8] == b"\x89PNG\r\n\x1a\n"
     assert render.write_pdf(svgs, tmp_path / "s.pdf").read_bytes()[:4] == b"%PDF"
     assert "<svg" in render.write_html(svgs, tmp_path / "s.html", "Minuet").read_text()
+
+
+def test_a_pickup_bar_is_not_numbered(tmp_path):
+    from test_notation import true_meter
+
+    piece = BY_NAME["greensleeves"]
+    notes = piece.perform()
+    score = build_score(notes, true_meter(piece, notes), parse_key(piece.key), ScoreOptions(title="Greensleeves"))
+    page = render.render_svg(score.write_musicxml(tmp_path / "score.musicxml"), title="Greensleeves")[0]
+    numbers = re.findall(r'class="mNum[^"]*">\s*<text[^>]*>\s*<tspan[^>]*>\s*<tspan[^>]*>(\d+)<', page)
+    assert numbers and "0" not in numbers and "1" not in numbers  # the tempo mark sits where bar 1's number would
 
 
 def test_unusual_time_signatures_reuse_the_search(recording):

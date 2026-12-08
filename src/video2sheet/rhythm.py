@@ -376,13 +376,20 @@ def _readings(
         tracked = track_beats(env, bpm)
         if len(tracked) < 4:
             continue
-        halfway = tracked[:-1] + np.diff(tracked) / 2
-        for grid in (tracked, halfway):
-            grid = _snap(grid, times, salience)
+        # The tracker finds the pulse but can lock onto an off-beat (a steady accompaniment
+        # figure is as regular as the beat), so the grid is also tried shifted by each
+        # subdivision: halves and quarters of a beat, and thirds where beats divide in three.
+        gaps = np.diff(tracked)
+        shifts = [(0.0, None), (1 / 2, None), (1 / 4, False), (3 / 4, False), (1 / 3, True), (2 / 3, True)]
+        for shift, only_triple in shifts:
+            wanted = [(t, n) for t, n in shapes if only_triple is None or t == only_triple]
+            if not wanted:
+                continue
+            grid = _snap(tracked[:-1] + gaps * shift if shift else tracked, times, salience)
             beats = extend_beats(grid, start, end)
             actual_bpm = 60.0 / float(np.median(np.diff(grid)))
             change = _harmony_change(_beat_chroma(notes, beats))
-            for triple, per_bar in shapes:
+            for triple, per_bar in wanted:
                 signature = time_signature or _signature(per_bar, triple)
                 for phase in range(per_bar):
                     fit, on_grid, starts_bar = _likelihood(times, category, beats, triple, per_bar, phase)

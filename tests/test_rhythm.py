@@ -50,6 +50,15 @@ def test_a_given_time_signature_and_tempo_are_respected():
     assert meter.bpm == pytest.approx(72, rel=0.03)
 
 
+def test_the_beat_is_found_when_the_accompaniment_is_as_regular_as_the_pulse():
+    """Bach's prelude: steady sixteenths, so a tracker can settle on any of them. Told the
+    meter and tempo, the reading must still put its bar lines where the bass notes are."""
+    piece = BY_NAME["bach_prelude_c"]
+    meter = estimate_meters(piece.perform(humanize=1.0, seed=3), bpm_hint=72, time_signature="4/4")[0]
+    assert meter.bpm == pytest.approx(72, rel=0.03)
+    assert np.min(np.abs(downbeats(meter) - first_downbeat(piece))) < 0.08
+
+
 def test_alternatives_are_distinct_and_ranked():
     meters = estimate_meters(BY_NAME["twinkle"].perform(humanize=1.0))
     assert len(meters) >= 3

@@ -33,6 +33,7 @@ class ScoreOptions:
     arrangement: str = "piano"  # "piano" (two staves) or "melody" (top line only)
     split_pitch: int | None = None  # notes below this MIDI pitch go to the left hand; None = follow the music
     max_notes_per_hand: int = 4
+    voices: int = 2  # 2 = give a note that is held under (or over) moving notes its own voice; 1 = never
     min_velocity: int = 0  # drop notes quieter than this (1-127)
     transpose: int = 0  # semitones
     pickup: bool | None = None  # write the opening as a pickup bar; None = decide from the music
@@ -45,6 +46,7 @@ class Event:
     start: Fraction
     end: Fraction
     pitches: tuple[int, ...]
+    voice: int = 0  # 1 = the lower of two voices on the staff
 
 
 @dataclass(frozen=True)
@@ -62,15 +64,24 @@ class Segment:
 class WrittenScore:
     stream: object  # music21.stream.Score
     staves: list[list[Event]]
-    bars: list[list[list[Segment]]]  # staff -> bar -> segments
+    bars: list[list[list[Segment]]]  # staff -> bar -> segments (the only voice, or the upper of two)
     meter: Meter
     key: Key
     pickup: Fraction  # length of the pickup bar in quarter notes, 0 if none
     stats: dict = field(default_factory=dict)
+    second: list[list[list[Segment] | None]] = field(default_factory=list)  # staff -> bar -> lower voice, if any
 
     @property
     def quarter_bpm(self) -> float:
         return self.meter.bpm * float(self.meter.beat_quarters)
+
+    @property
+    def voices(self) -> list[list[list[list[Segment] | None]]]:
+        """staff -> voice -> bar -> segments. A second voice has None in the bars where it is not used."""
+        return [
+            [staff_bars, self.second[index]] if index < len(self.second) else [staff_bars]
+            for index, staff_bars in enumerate(self.bars)
+        ]
 
     def write_musicxml(self, path: Path) -> Path:
         self.stream.write("musicxml", fp=str(path))
@@ -149,7 +160,7 @@ def _strongest_inside(start: Fraction, end: Fraction, units: tuple[Fraction, ...
     return len(units), []
 
 
-def _writable(start: Fraction, end: Fraction, is_rest: bool, units: tuple[Fraction, ...]) -> bool:
+def _writable(start: Fraction, end: Fraction, is_rest: bool, units: tuple[Fraction, ...], beat: Fraction) -> bool:
     length = end - start
     start_level = _level(start, units)
     crossed, _ = _strongest_inside(start, end, units)
@@ -173,21 +184,23 @@ def _writable(start: Fraction, end: Fraction, is_rest: bool, units: tuple[Fracti
         return False
     if crossed >= start_level:
         return True
+    if start_level == len(units):
+        return False
+    here = units[start_level]
     # Syncopation that readers know at sight: a note twice the length of the position it starts
     # on, straddling the next stronger pulse (eighth-quarter-eighth, quarter-half-quarter).
-    return (
-        start_level < len(units)
-        and crossed == start_level - 1
-        and length == 2 * units[start_level]
-        and units[crossed] == 2 * units[start_level]
-    )
+    if crossed == start_level - 1 and length == 2 * here and units[crossed] == 2 * here:
+        return True
+    # A dotted rhythm turned round, inside one beat: a short note or rest, then a dotted
+    # note that runs to the end of the beat (sixteenth, dotted eighth).
+    return length == 3 * here and 4 * here in units and 4 * here <= beat and end % (4 * here) == 0
 
 
 @lru_cache(maxsize=None)
 def split_span(start: Fraction, end: Fraction, is_rest: bool, time_signature: str) -> tuple[tuple[Fraction, Fraction], ...]:
     """Cut a span inside one bar into pieces that can each be written as a single symbol."""
     units = metric_units(time_signature)
-    if _writable(start, end, is_rest, units):
+    if _writable(start, end, is_rest, units, METERS[time_signature][1]):
         return ((start, end),)
     _, points = _strongest_inside(start, end, units)
     if not points:
@@ -296,11 +309,12 @@ def _quantize(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[l
     return quantized, stats
 
 
-def _split_thresholds(attack_pitches: list[list[int]], fixed: int | None) -> list[int]:
+def _split_thresholds(attack_pitches: list[list[int]], held_pitches: list[list[int]], fixed: int | None) -> list[int]:
     """For each attack, the pitch below which notes belong to the left hand.
 
-    Chosen so that each hand's notes fit under a hand, the split sits in gaps
-    between notes, stays near middle C and does not jump about.
+    Chosen so that what each hand strikes, together with what it is still holding
+    (`held_pitches`), fits under a hand; the split sits in gaps between notes, stays
+    near middle C and does not jump about.
     """
     if fixed is not None:
         return [fixed] * len(attack_pitches)
@@ -308,10 +322,10 @@ def _split_thresholds(attack_pitches: list[list[int]], fixed: int | None) -> lis
     costs = np.zeros((len(attack_pitches), len(candidates)))
     for i, pitches in enumerate(attack_pitches):
         array = np.array(pitches)
+        under_hands = np.array(pitches + held_pitches[i])
         for j, threshold in enumerate(candidates):
-            left, right = array[array < threshold], array[array >= threshold]
             cost = 0.04 * abs(threshold - 60)
-            for hand in (left, right):
+            for hand in (under_hands[under_hands < threshold], under_hands[under_hands >= threshold]):
                 if len(hand):
                     cost += 3.0 * max(0, int(hand.max() - hand.min()) - 12)
             cost += 0.15 * float(np.clip(3 - np.abs(array - (threshold - 0.5)), 0, None).sum())
@@ -329,16 +343,32 @@ def _split_thresholds(attack_pitches: list[list[int]], fixed: int | None) -> lis
     return [int(candidates[j]) for j in reversed(path)]
 
 
+_HOLD_SECONDS = 0.25  # a note must outlast the next attack by this much to count as held, not just legato
+
+
 def _staff_events(
-    attacks: list[tuple[Fraction, list[tuple[Fraction, Note]]]], keep: int, keep_top: bool, meter: Meter
+    attacks: list[tuple[Fraction, list[tuple[Fraction, Note]]]],
+    keep: int,
+    keep_top: bool,
+    meter: Meter,
+    two_voices: bool = False,
 ) -> list[Event]:
-    """One voice of chords. A chord lasts until the next attack, unless a real silence
-    (a beat or more) follows it: where a recording's notes end is too vague to justify
-    writing short rests inside a phrase."""
+    """The chords of one staff, in one voice or two.
+
+    Where a recording's notes end is too vague to write short rests inside a phrase, so a
+    chord normally lasts until the next attack unless a real silence (a beat or more)
+    follows it. The exception is a note that plainly keeps sounding while others move:
+    with `two_voices` it keeps its length and the staff gets a second voice for as long
+    as that lasts.
+    """
     beat = meter.beat_quarters
     part = beat / 3 if meter.compound else beat / 2  # the eighth note in 4/4 and in 6/8
-    events = []
-    for i, (start, members) in enumerate(attacks):
+
+    def round_up(value: Fraction) -> Fraction:
+        return -(-value // part) * part
+
+    chords: list[tuple[Fraction, dict[int, tuple[Fraction, Note]]]] = []
+    for start, members in attacks:
         unique: dict[int, tuple[Fraction, Note]] = {}
         for end, note in members:
             if note.pitch not in unique or end > unique[note.pitch][0]:
@@ -348,17 +378,116 @@ def _staff_events(
             anchor = pitches[-1] if keep_top else pitches[0]
             others = sorted((p for p in pitches if p != anchor), key=lambda p: unique[p][1].velocity, reverse=True)
             pitches = sorted([anchor] + others[: keep - 1])
-        end = max(unique[p][0] for p in pitches)
-        end = max(start + part, -(-end // part) * part)  # a note before a silence ends on a part of the beat
-        if i + 1 < len(attacks):
-            following = attacks[i + 1][0]
-            end = following if following - end < beat else end
-        events.append(Event(start, end, tuple(pitches)))
-    return events
+        chords.append((start, {p: unique[p] for p in pitches}))
+
+    # Each attack becomes one span, or two when some of its notes are held past the next attack.
+    spans: list[tuple[Fraction, Fraction, tuple[int, ...]]] = []
+    for i, (start, chord) in enumerate(chords):
+        following = following_seconds = None
+        if i + 1 < len(chords):
+            following = chords[i + 1][0]
+            following_seconds = min(note.start for _, note in chords[i + 1][1].values())
+        held = [
+            p
+            for p, (end, note) in chord.items()
+            if two_voices
+            and following is not None
+            and end - following >= part
+            and note.end - following_seconds >= _HOLD_SECONDS
+        ]
+        short = [p for p in chord if p not in held]
+        if short:
+            end = round_up(max(chord[p][0] for p in short))
+            if following is not None and following - end < beat:
+                # Fill the gap to the next attack, but do not carry a note that had stopped
+                # over a beat it never reached: that would write a tie where there was a rest.
+                boundary = -(-end // beat) * beat
+                end = following if following <= boundary else boundary
+            spans.append((start, end, tuple(short)))
+        if held:
+            spans.append((start, round_up(max(chord[p][0] for p in held)), tuple(held)))
+    if not two_voices:
+        return [Event(start, end, pitches) for start, end, pitches in spans]
+    return _two_voices(spans)
+
+
+def _two_voices(spans: list[tuple[Fraction, Fraction, tuple[int, ...]]]) -> list[Event]:
+    """Share spans between two voices so that no voice sounds two things at once.
+
+    A span goes to a voice that is silent when it starts. When both are busy, the one
+    that would have ended sooner is cut short. Within each stretch where the two voices
+    overlap, the higher one becomes the upper voice; everything else is one voice.
+    """
+    placed: list[list] = []  # [start, end, pitches, voice]
+    current: list[int | None] = [None, None]  # index in `placed` of each voice's latest span
+
+    def busy_until(voice: int) -> Fraction | None:
+        return None if current[voice] is None else placed[current[voice]][1]
+
+    def put(span: tuple, voice: int) -> None:
+        start = span[0]
+        if current[voice] is not None and placed[current[voice]][1] > start:
+            placed[current[voice]][1] = start  # cut what was sounding there
+        placed.append([span[0], span[1], span[2], voice])
+        current[voice] = len(placed) - 1
+
+    def height(pitches: tuple[int, ...]) -> float:
+        return sum(pitches) / len(pitches)
+
+    index = 0
+    while index < len(spans):
+        together = [spans[index]]
+        if index + 1 < len(spans) and spans[index + 1][0] == spans[index][0]:
+            together.append(spans[index + 1])
+        index += len(together)
+        start = together[0][0]
+        if len(together) == 2:
+            # Short and held notes struck together: one voice each, keeping each voice near where it was.
+            def distance(span: tuple, voice: int) -> float:
+                latest = current[voice]
+                return 0.0 if latest is None else abs(height(span[2]) - height(placed[latest][2]))
+
+            straight = distance(together[0], 0) + distance(together[1], 1)
+            crossed = distance(together[0], 1) + distance(together[1], 0)
+            first = 0 if straight <= crossed else 1
+            put(together[0], first)
+            put(together[1], 1 - first)
+            continue
+        free = [v for v in (0, 1) if busy_until(v) is None or busy_until(v) <= start]
+        if free:
+            voice = free[0]
+        else:
+            voice = 0 if busy_until(0) <= busy_until(1) else 1
+        put(together[0], voice)
+
+    placed = [span for span in placed if span[1] > span[0]]
+    placed.sort(key=lambda span: (span[0], span[3]))
+    events: list[Event] = []
+    stretch: list[list] = []
+    stretch_end: Fraction | None = None
+
+    def close() -> None:
+        voices = {span[3] for span in stretch}
+        upper = 0
+        if len(voices) == 2:
+            mean = {v: sum(height(span[2]) for span in stretch if span[3] == v) / sum(1 for span in stretch if span[3] == v) for v in voices}
+            upper = 0 if mean[0] >= mean[1] else 1
+        for start, end, pitches, voice in stretch:
+            events.append(Event(start, end, tuple(sorted(pitches)), 0 if (len(voices) == 1 or voice == upper) else 1))
+
+    for span in placed:
+        if stretch and span[0] >= stretch_end:
+            close()
+            stretch = []
+        stretch.append(span)
+        stretch_end = span[1] if len(stretch) == 1 else max(stretch_end, span[1])
+    if stretch:
+        close()
+    return sorted(events, key=lambda e: (e.start, e.voice))
 
 
 def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[list[list[Event]], dict]:
-    """Quantize the notes and lay them out as one voice per staff."""
+    """Quantize the notes and lay them out on the staves."""
     notes = [n for n in notes if n.velocity >= options.min_velocity]
     if options.transpose:
         notes = [Note(n.start, n.end, n.pitch + options.transpose, n.velocity) for n in notes]
@@ -371,7 +500,16 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
     for start, end, note in quantized:
         by_start.setdefault(start, []).append((end, note))
     ordered = sorted(by_start.items())
-    thresholds = _split_thresholds([[n.pitch for _, n in members] for _, members in ordered], options.split_pitch)
+    # What is still plainly held when each attack arrives: a hand has to reach those notes too.
+    part = meter.beat_quarters / (3 if meter.compound else 2)
+    held: list[list[int]] = []
+    sounding: list[tuple[Fraction, Note]] = []
+    for start, members in ordered:
+        now = min(n.start for _, n in members)
+        sounding = [(end, n) for end, n in sounding if end - start >= part and n.end - now >= _HOLD_SECONDS]
+        held.append([n.pitch for _, n in sounding])
+        sounding.extend(members)
+    thresholds = _split_thresholds([[n.pitch for _, n in members] for _, members in ordered], held, options.split_pitch)
 
     right: list[tuple[Fraction, list]] = []
     left: list[tuple[Fraction, list]] = []
@@ -388,9 +526,10 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
         top = [(start, [max(members, key=lambda m: m[1].pitch)]) for start, members in source]
         staves = [_staff_events(top, 1, True, meter)]
     else:
+        two = options.voices >= 2
         staves = [
-            _staff_events(right, options.max_notes_per_hand, True, meter),
-            _staff_events(left, options.max_notes_per_hand, False, meter),
+            _staff_events(right, options.max_notes_per_hand, True, meter, two),
+            _staff_events(left, options.max_notes_per_hand, False, meter, two),
         ]
     written = sum(len(e.pitches) for events in staves for e in events)
     stats.update({"notes_in": len(notes), "notes_written": written, "split_range": [min(thresholds), max(thresholds)]})
@@ -464,12 +603,21 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
     staves, stats = arrange(notes, meter, options)
     bar = meter.beats_per_bar * meter.beat_quarters
     origin = _first_bar(staves, meter)
+    # How long the last notes ring says more about the room and the pedal than about the
+    # music, so nothing is written past the end of the bar in which the last note is struck.
+    final = origin + ((max(e.start for events in staves for e in events) - origin) // bar + 1) * bar
+    staves = [[Event(e.start, min(e.end, final), e.pitches, e.voice) for e in events] for events in staves]
     first = min(e.start for events in staves for e in events) - origin
     use_pickup = options.pickup if options.pickup is not None else (first >= bar / 2)
     pickup = bar - first if (use_pickup and first > 0) else Fraction(0)
     last = max(e.end for events in staves for e in events) - origin
     count = max(1, int(-(-last // bar)))
-    bars = [_bars(events, origin, pickup, count, meter) for events in staves]
+    bars = [_bars([e for e in events if e.voice == 0], origin, pickup, count, meter) for events in staves]
+    second: list[list[list[Segment] | None]] = []
+    for events in staves:
+        lower = [e for e in events if e.voice == 1]
+        laid = _bars(lower, origin, pickup, count, meter) if lower else [[] for _ in range(count)]
+        second.append([segments if any(s.pitches for s in segments) else None for segments in laid])
 
     def make_pitch(midi_pitch: int):
         letter, alter, octave = key.spell(midi_pitch)
@@ -499,24 +647,33 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
             shift = segments[0].start if (index == 0 and pickup) else Fraction(0)
             if shift:
                 measure.paddingLeft = float(shift)
-            for segment in segments:
-                length = duration.Duration(segment.end - segment.start)
-                if not segment.pitches:
-                    element = note.Rest()
-                elif len(segment.pitches) == 1:
-                    element = note.Note(make_pitch(segment.pitches[0]))
-                else:
-                    element = chord.Chord([make_pitch(p) for p in segment.pitches])
-                element.duration = length
-                if segment.pitches:
-                    if segment.tie_from_previous and segment.tie_to_next:
-                        element.tie = tie.Tie("continue")
-                    elif segment.tie_to_next:
-                        element.tie = tie.Tie("start")
-                        ties += 1
-                    elif segment.tie_from_previous:
-                        element.tie = tie.Tie("stop")
-                measure.insert(float(segment.start - shift), element)
+            lower = second[staff_index][index]
+            layers = [(segments, measure, None)]
+            if lower is not None:
+                # Two voices share the bar: stems up for the upper one, down for the lower.
+                layers = [(segments, stream.Voice(id="1"), "up"), (lower, stream.Voice(id="2"), "down")]
+            for voice_segments, container, stem in layers:
+                for segment in voice_segments:
+                    if not segment.pitches:
+                        element = note.Rest()
+                    elif len(segment.pitches) == 1:
+                        element = note.Note(make_pitch(segment.pitches[0]))
+                    else:
+                        element = chord.Chord([make_pitch(p) for p in segment.pitches])
+                    element.duration = duration.Duration(segment.end - segment.start)
+                    if segment.pitches:
+                        if stem:
+                            element.stemDirection = stem
+                        if segment.tie_from_previous and segment.tie_to_next:
+                            element.tie = tie.Tie("continue")
+                        elif segment.tie_to_next:
+                            element.tie = tie.Tie("start")
+                            ties += 1
+                        elif segment.tie_from_previous:
+                            element.tie = tie.Tie("stop")
+                    container.insert(float(segment.start - shift), element)
+                if container is not measure:
+                    measure.insert(0, container)
             part.append(measure)
         parts.append(part)
         score.insert(0, part)
@@ -526,12 +683,13 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
     written = [p for events in staves for e in events for p in e.pitches]
     starts = [e.start - origin for events in staves for e in events]
     beat = meter.beat_quarters
-    lengths = [s.end - s.start for staff in bars for b in staff for s in b if s.pitches]
+    lengths = [s.end - s.start for staff in bars + second for b in staff for s in b or [] if s.pitches]
     stats.update(
         {
             "measures": count,
             "pickup_quarters": float(pickup),
             "ties": ties,
+            "bars_with_two_voices": sum(1 for staff in second for b in staff if b is not None),
             "attacks_on_the_beat": round(sum(1 for s in starts if s % beat == 0) / len(starts), 2),
             "attacks_on_bar_starts": round(sum(1 for s in starts if s % bar == 0) / len(starts), 2),
             "notes_outside_key": round(sum(1 for p in written if not key.in_scale(p)) / len(written), 2),
@@ -542,4 +700,6 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
             ],
         }
     )
-    return WrittenScore(stream=score, staves=staves, bars=bars, meter=meter, key=key, pickup=pickup, stats=stats)
+    return WrittenScore(
+        stream=score, staves=staves, bars=bars, meter=meter, key=key, pickup=pickup, stats=stats, second=second
+    )

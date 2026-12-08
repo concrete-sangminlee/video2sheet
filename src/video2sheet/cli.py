@@ -70,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--no-triplets", action="store_true", help="never write triplets")
     quick.add_argument("--split", type=int, metavar="PITCH",
                        help="MIDI pitch below which notes go to the left hand (60 = middle C)")
+    quick.add_argument("--one-voice", action="store_true",
+                       help="never give held notes a second voice on the staff (tidier when the pedal blurs everything)")
 
     setup = commands.add_parser(
         "setup", help="create or update the Claude agent (make does this by itself when needed)",
@@ -254,6 +256,7 @@ def _quick(args: argparse.Namespace) -> int:
         triplets=not args.no_triplets,
         arrangement="melody" if args.melody else "piano",
         split_pitch=args.split,
+        voices=1 if args.one_voice else 2,
         cookies_from_browser=args.cookies_from_browser,
         cookies=args.cookies,
         max_minutes=args.max_minutes,

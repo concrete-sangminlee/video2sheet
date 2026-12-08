@@ -29,6 +29,7 @@ class Choices:
     triplets: bool = True
     arrangement: str = "piano"
     split_pitch: int | None = None
+    voices: int = 2
     cookies_from_browser: str | None = None
     cookies: str | None = None
     max_minutes: float = audio_module.MAX_MINUTES
@@ -108,6 +109,7 @@ def run(source: str, directory: Path, choices: Choices = Choices(), log=lambda m
         triplets=choices.triplets,
         arrangement=choices.arrangement,
         split_pitch=choices.split_pitch,
+        voices=choices.voices,
     )
     score = notation.build_score(notes, meter, key, options)
     files, pages = export(score, directory, title, subtitle)

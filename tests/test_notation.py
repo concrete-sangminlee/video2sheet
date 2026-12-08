@@ -30,7 +30,10 @@ def test_metric_units():
         ("3/2", "5/2", "4/4", [(1.5, 2), (2, 2.5)]),  # but never across the middle of the bar
         (1, "5/2", "4/4", [(1, 2), (2, 2.5)]),
         ("1/2", "5/2", "4/4", [(0.5, 1), (1, 2), (2, 2.5)]),
-        ("1/4", 1, "4/4", [(0.25, 0.5), (0.5, 1)]),  # sixteenth tied to an eighth
+        ("1/4", 1, "4/4", [(0.25, 1)]),  # a dotted eighth after a sixteenth, inside one beat
+        ("1/4", 2, "4/4", [(0.25, 1), (1, 2)]),  # and tied on over the next beat
+        ("1/2", 2, "4/4", [(0.5, 1), (1, 2)]),  # the same shape across a beat is still split
+        ("1/4", "3/4", "4/4", [(0.25, 0.75)]),  # sixteenth-eighth-sixteenth
         ("1/2", 3, "3/4", [(0.5, 1), (1, 3)]),
         (0, "5/2", "3/4", [(0, 2), (2, 2.5)]),
         (0, 2, "6/8", [(0, 1.5), (1.5, 2)]),  # 6/8 always shows its two beats
@@ -80,9 +83,10 @@ def written_positions(score):
     first = 0 if score.pickup else 1
     return {
         (first + index, segment.start / bar_length, pitch)
-        for staff in score.bars
-        for index, segments in enumerate(staff)
-        for segment in segments
+        for staff in score.voices
+        for voice in staff
+        for index, segments in enumerate(voice)
+        for segment in segments or []
         if not segment.tie_from_previous
         for pitch in segment.pitches
     }
@@ -112,11 +116,66 @@ def test_bars_are_full():
     notes = piece.perform(humanize=1.0)
     score = build_score(notes, true_meter(piece, notes), parse_key(piece.key))
     bar_length = score.meter.beats_per_bar * score.meter.beat_quarters
-    for staff in score.bars:
-        for index, segments in enumerate(staff):
+    for voice in (v for staff in score.voices for v in staff):
+        for index, segments in enumerate(voice):
+            if segments is None:
+                continue  # the second voice is silent in this bar
             expected = score.pickup if (index == 0 and score.pickup) else bar_length
             assert sum(s.end - s.start for s in segments) == expected
             assert all(a.end == b.start for a, b in zip(segments, segments[1:]))
+
+
+def test_held_notes_keep_their_length_in_a_second_voice(tmp_path):
+    """Bach's prelude: a held bass note, a held middle note and running sixteenths."""
+    from run import placement
+
+    from video2sheet import render
+
+    piece = BY_NAME["bach_prelude_c"]
+    notes = piece.perform(humanize=1.0, seed=2)
+    score = build_score(notes, true_meter(piece, notes), parse_key(piece.key))
+    placed, right_length, _ = placement(piece, score)
+    assert placed == 1.0 and right_length == 1.0
+    assert score.stats["bars_with_two_voices"] >= 4
+    assert any(e.voice == 1 for staff in score.staves for e in staff)
+    xml_path = score.write_musicxml(tmp_path / "score.musicxml")
+    assert "<voice>2</voice>" in xml_path.read_text()
+    assert len(render.render_svg(xml_path)) == 1  # the engraver accepts two voices on a staff
+
+    one_voice = build_score(notes, true_meter(piece, notes), parse_key(piece.key), ScoreOptions(voices=1))
+    assert one_voice.stats["bars_with_two_voices"] == 0
+    assert all(e.voice == 0 for staff in one_voice.staves for e in staff)
+    assert placement(piece, one_voice)[1] < 0.9  # the held notes are cut short without it
+
+
+def test_note_lengths_are_right_across_the_test_pieces():
+    from run import placement
+
+    shares = []
+    for piece in BY_NAME.values():
+        notes = piece.perform(humanize=1.0, seed=2)
+        shares.append(placement(piece, build_score(notes, true_meter(piece, notes), parse_key(piece.key)))[1])
+    assert sum(shares) / len(shares) > 0.97
+    assert min(shares) > 0.85
+
+
+def test_the_last_note_does_not_ring_into_extra_bars():
+    piece = BY_NAME["twinkle"]
+    notes = piece.perform()
+    last = max(n.start for n in notes)
+    ringing = [n if n.start < last else type(n)(n.start, n.end + 9.0, n.pitch, n.velocity) for n in notes]
+    score = build_score(ringing, true_meter(piece, notes), parse_key(piece.key))
+    assert score.stats["measures"] == 8
+
+
+def test_a_note_that_stopped_is_not_tied_over_the_beat():
+    """Für Elise: an eighth note, a sixteenth rest, then the arpeggio."""
+    piece = BY_NAME["fur_elise"]
+    notes = piece.perform(humanize=1.0, seed=2)
+    score = build_score(notes, true_meter(piece, notes), parse_key(piece.key))
+    bar_2 = score.bars[0][2]  # the pickup bar is first
+    assert (bar_2[0].pitches, bar_2[0].end - bar_2[0].start, bar_2[0].tie_to_next) == ((69,), F(1, 2), False)
+    assert not bar_2[1].pitches and bar_2[1].end - bar_2[1].start == F(1, 4)
 
 
 def test_triplets_are_written_as_triplets():
