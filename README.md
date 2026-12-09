@@ -16,6 +16,9 @@ There are two ways to run it:
 - **`video2sheet quick`** does one pass with the best automatic guess. Free, offline
   once the audio is on disk, and you correct it yourself with `--time`, `--bpm`, `--key`.
 
+Either can also run as a **web page behind a password** (`video2sheet serve`), on your
+own computer or online; see [The web page](#the-web-page).
+
 > **Status:** `quick` is measured on the benchmark below. `make` is complete and tested
 > against a scripted copy of the Claude API, but has not yet been run against the real
 > service, and no real YouTube download has been tried (see the notes on each below).
@@ -89,6 +92,12 @@ pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 
 ```bash
 pip install -e ".[piano]"
+```
+
+Then see what is ready and what is missing:
+
+```bash
+video2sheet check
 ```
 
 ## Use
@@ -169,6 +178,11 @@ What you should know before using it:
   session is running. `--budget` (default $3) stops the session when that much has been
   spent; the last draft is still saved. The command prints what the run cost when the
   API reports it.
+- **A monthly limit.** Set `V2S_MONTHLY_LIMIT=200` (or pass `--monthly-limit 200`) and
+  `make` keeps a record of what it spends in `~/.video2sheet/spending.json`: a job's
+  budget is lowered to what is left of the month, and no session starts once it is used
+  up. A run whose cost could not be read counts at its full budget. The record covers
+  only this program on this computer, so set a spend limit in the Claude Console as well.
 - **History.** Anthropic keeps each session's transcript until you delete it. The
   command prints a link to it, which is also the place to see what the agent did.
 - **Beta.** Managed Agents is a beta service and may change.
@@ -189,6 +203,27 @@ path is tested only up to the download itself.
 
 Only transcribe music you have the right to: your own playing, public-domain works,
 or recordings whose owner allows it. A site's terms of use may restrict downloading.
+
+## The web page
+
+```bash
+printf "Page password: " && read -rs V2S_WEB_PASSWORD && echo && export V2S_WEB_PASSWORD
+```
+
+```bash
+video2sheet serve
+```
+
+The first command asks for a password of your choosing, without showing it or keeping it
+in your shell's history. The second serves http://localhost:8000: a form for a link or an
+audio file with the options above, the month's spending, and the finished jobs with their
+downloads. Nothing works until the password is entered. Wrong passwords lock the door
+for a while, a sign-in lasts 12 hours, one job runs at a time, and agent jobs keep to the
+monthly limit and to `--max-budget` (default $3) each.
+
+[docs/deploy.md](docs/deploy.md) explains how to reach it from anywhere: from your own
+computer through a free Cloudflare tunnel, in Docker (`Dockerfile`), or as a Hugging Face
+Space (`deploy/huggingface/`), and how to keep the password and the API key out of files.
 
 ## How it works
 
