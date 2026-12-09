@@ -15,7 +15,7 @@ folder. `src/video2sheet/transcribe.py` reimplements Basic Pitch's note decoding
 | [Verovio](https://www.verovio.org) | drawing the score | LGPL-3.0 |
 | [music21](https://github.com/cuthbertLab/music21) | writing MusicXML | BSD-3-Clause |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | downloading audio | Unlicense |
-| [librosa](https://librosa.org) | audio loading, beat tracking | ISC |
+| [librosa](https://librosa.org) | audio loading | ISC |
 | [ONNX Runtime](https://onnxruntime.ai) | running the Basic Pitch model | MIT |
 | [pretty_midi](https://github.com/craffel/pretty-midi) | MIDI files | MIT |
 | [resvg-py](https://github.com/baseplate-admin/resvg-py) | SVG to PNG | MIT |
@@ -28,3 +28,18 @@ folder. `src/video2sheet/transcribe.py` reimplements Basic Pitch's note decoding
 | --- | --- | --- |
 | [Transkun](https://github.com/Yujia-Yan/Transkun) | piano transcription (`piano` extra) | MIT |
 | [PyTorch](https://pytorch.org) | running Transkun | BSD-3-Clause |
+
+## Data used for fitting and measuring (not included)
+
+`benchmarks/real.py` measures the beat and bar lines on recorded piano performances.
+The data is downloaded separately and is not part of this repository:
+
+| Data | Used for | Licence |
+| --- | --- | --- |
+| [MAESTRO v3](https://magenta.tensorflow.org/datasets/maestro) MIDI (Google LLC) | the performances | CC BY-NC-SA 4.0 |
+| Beat and bar annotations of the [ASAP dataset](https://github.com/fosfrancesco/asap-dataset) (Foscarin et al., ISMIR 2020), as released in the [Beat This annotations](https://zenodo.org/records/13922116) | the right answers | MIT (Beat This annotations) |
+
+`benchmarks/real_pairs.csv` (which annotation belongs to which MAESTRO file, and at
+what offset) was worked out for this project. The 22 weights in
+`src/video2sheet/pulse.py` were fitted on the training half of these performances
+(`benchmarks/fit_evidence.py`); no data from them is stored.

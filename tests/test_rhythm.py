@@ -59,6 +59,15 @@ def test_the_beat_is_found_when_the_accompaniment_is_as_regular_as_the_pulse():
     assert np.min(np.abs(downbeats(meter) - first_downbeat(piece))) < 0.08
 
 
+@pytest.mark.parametrize("name", ["twinkle", "jesu_joy", "fur_elise", "greensleeves"])
+def test_bar_lines_are_right_when_told_the_meter_and_tempo(name):
+    piece = BY_NAME[name]
+    bpm = piece.qpm / float(METERS[piece.time_signature][1])
+    meter = estimate_meters(piece.perform(humanize=1.0, seed=1), bpm_hint=bpm, time_signature=piece.time_signature)[0]
+    assert meter.bpm == pytest.approx(bpm, rel=0.03)
+    assert np.min(np.abs(downbeats(meter) - first_downbeat(piece))) < 0.08
+
+
 def test_alternatives_are_distinct_and_ranked():
     meters = estimate_meters(BY_NAME["twinkle"].perform(humanize=1.0))
     assert len(meters) >= 3
@@ -68,7 +77,7 @@ def test_alternatives_are_distinct_and_ranked():
 
 def test_written_as_keeps_the_bars():
     piece = BY_NAME["fur_elise"]
-    meter = estimate_meters(piece.perform(humanize=1.0))[0]
+    meter = estimate_meters(piece.perform(humanize=1.0), time_signature="3/4")[0]
     rewritten = meter.written_as("3/8")
     assert rewritten.beat_quarters * 2 == meter.beat_quarters
     assert rewritten.beats is meter.beats
