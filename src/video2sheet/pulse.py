@@ -19,6 +19,7 @@ regression on the training half of the real-performance benchmark
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 import numpy as np
@@ -99,7 +100,8 @@ def attack_features(times: np.ndarray, pitches: list[list[int]], notes: list[Not
 
     # Each note belongs to the attack nearest its start.
     after = np.clip(np.searchsorted(times, starts), 1, max(1, n - 1))
-    owner = np.where(np.abs(times[after - 1] - starts) <= np.abs(times[np.minimum(after, n - 1)] - starts), after - 1, after)
+    nearer_before = np.abs(times[after - 1] - starts) <= np.abs(times[np.minimum(after, n - 1)] - starts)
+    owner = np.where(nearer_before, after - 1, after)
     owner = np.clip(owner, 0, n - 1)
     longest = np.zeros(n)
     loudest = np.zeros(n)
@@ -124,7 +126,8 @@ def attack_features(times: np.ndarray, pitches: list[list[int]], notes: list[Not
         # Pitch classes sounding in the half second after the attack and the half second before.
         now = times[j]
         s0, s1 = np.searchsorted(starts, now - 0.02), np.searchsorted(starts, now + span)
-        coming = np.bincount(pitch[s0:s1] % 12, weights=np.minimum(ends[s0:s1], now + span) - starts[s0:s1], minlength=12)
+        heard = np.minimum(ends[s0:s1], now + span) - starts[s0:s1]
+        coming = np.bincount(pitch[s0:s1] % 12, weights=heard, minlength=12)
         p0 = np.searchsorted(starts, now - 2 * span, side="right")
         held = slice(p0, s0)
         weights = np.minimum(ends[held], now) - np.maximum(starts[held], now - span)
@@ -241,7 +244,7 @@ def follow(
             value = best_until[j - 1] - s.restart + pull[:, None] + gain[None, :]
             better = value > score[j]
             score[j][better] = value[better]
-            for array, part in zip((from_attack[j], from_tempo[j], from_position[j]), best_state[j - 1]):
+            for array, part in zip((from_attack[j], from_tempo[j], from_position[j]), best_state[j - 1], strict=True):
                 array[better] = part
         if len(source):
             tempo, count = steps.tempo[j], steps.beats[j]
@@ -249,7 +252,13 @@ def follow(
             best_tempo = candidates.argmax(axis=1)
             value = np.take_along_axis(candidates, best_tempo[:, None, :], 1)[:, 0, :]
             to_position = (position[None, :] + count[:, None]) % bars
-            value = value + gain[to_position] + pull[tempo][:, None] - s.empty_beat * (count[:, None] - 1) - steps.cost[j][:, None]
+            value = (
+                value
+                + gain[to_position]
+                + pull[tempo][:, None]
+                - s.empty_beat * (count[:, None] - 1)
+                - steps.cost[j][:, None]
+            )
             target = (tempo[:, None] * bars + to_position).ravel()
             value = value.ravel()
             order = np.argsort(value)  # ascending: for a repeated target the best is written last
@@ -278,7 +287,7 @@ def follow(
     path.reverse()
 
     beat_times, positions = [times[path[0][0]]], [path[0][2]]
-    for (i, q_from, b_from), (j, q, b) in zip(path, path[1:]):
+    for (i, q_from, b_from), (j, q, b) in itertools.pairwise(path):
         gap = times[j] - times[i]
         count = max(1, int(round(gap / 2 ** periods[q])))
         if (b_from + count) % bars != b:  # a restart: keep the bar count consistent across the gap

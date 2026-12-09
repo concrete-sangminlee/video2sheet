@@ -63,7 +63,6 @@ def twinkle(bpm: float = 100.0, key_shift: int = 0, start: float = 0.5) -> list[
     phrase_b = [g, g, f, f, e, e, d, None] * 2
     melody = phrase_a + phrase_b + phrase_a
     right = []
-    beat = 0.0
     for i, pitch in enumerate(melody):
         if pitch is None:
             continue

@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 MAX_MINUTES = 20
+_NEED_FFMPEG = "ffmpeg is needed to extract audio from a video. Install it (https://ffmpeg.org) and try again."
 
 
 class AudioError(Exception):
@@ -81,7 +82,7 @@ def _explain(error: Exception) -> AudioError:
             "safari, edge), or download the audio yourself and pass the file instead of the link."
         )
     if "ffmpeg" in lowered or "ffprobe" in lowered:
-        return AudioError("ffmpeg is needed to extract audio from a video. Install it (https://ffmpeg.org) and try again.")
+        return AudioError(_NEED_FFMPEG)
     if "private video" in lowered or "video unavailable" in lowered or "is not available" in lowered:
         return AudioError("This video is private, removed or not available in your region.")
     if "unsupported url" in lowered:
@@ -125,7 +126,7 @@ def download_audio(
     import yt_dlp
 
     if shutil.which("ffmpeg") is None:
-        raise AudioError("ffmpeg is needed to extract audio from a video. Install it (https://ffmpeg.org) and try again.")
+        raise AudioError(_NEED_FFMPEG)
     info = video_info(url, cookies_from_browser, cookies)
     if info.duration > max_minutes * 60:
         raise AudioError(

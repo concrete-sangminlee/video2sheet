@@ -117,7 +117,8 @@ FULL_RUN = [
     idle("i2", "requires_action"),
     tool_use("e3", "build_score", {"key": "C major"}),
     tool_use("e4", "view_pages", {"pages": [1], "bars": [1, 4]}),
-    tool_use("e5", "finish", {"summary": "A nursery tune in C.", "confidence": "medium", "caveats": ["Bar 7 looks thin."]}),
+    tool_use("e5", "finish",
+             {"summary": "A nursery tune in C.", "confidence": "medium", "caveats": ["Bar 7 looks thin."]}),
     message("m1", "Done."),
     idle("i3", "end_turn"),
 ]
@@ -174,7 +175,7 @@ def test_a_dropped_connection_does_not_repeat_work(recording, tmp_path, monkeypa
     from video2sheet.agent import runner
 
     monkeypatch.setattr(runner, "RECONNECT_DELAY", 0)
-    client = FakeClient(FULL_RUN[:4] + [ConnectionError("reset")], FULL_RUN[4:])
+    client = FakeClient([*FULL_RUN[:4], ConnectionError("reset")], FULL_RUN[4:])
     job = Job(source=str(recording), directory=tmp_path)
     outcome = run_session(client, job, CONFIG, kickoff([]), 1.0)
     assert outcome.stop_reason == "end_turn"
@@ -184,7 +185,7 @@ def test_a_dropped_connection_does_not_repeat_work(recording, tmp_path, monkeypa
 
 
 def test_stopping_early_is_reported(recording, tmp_path):
-    client = FakeClient(FULL_RUN[:5] + [idle("i9", "budget_reached")])
+    client = FakeClient([*FULL_RUN[:5], idle("i9", "budget_reached")])
     job = Job(source=str(recording), directory=tmp_path)
     outcome = run_session(client, job, CONFIG, kickoff([]), 0.5)
     assert outcome.stop_reason == "budget_reached"
@@ -253,7 +254,7 @@ def test_make_command(recording, tmp_path, monkeypatch, capsys):
 
 def test_make_saves_the_draft_when_the_budget_runs_out(recording, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("VIDEO2SHEET_HOME", str(tmp_path / "home"))
-    client = FakeClient(FULL_RUN[:5] + [idle("i9", "budget_reached")])
+    client = FakeClient([*FULL_RUN[:5], idle("i9", "budget_reached")])
     monkeypatch.setattr(cli, "_client", lambda: client)
     assert cli.main(["make", str(recording), "-o", str(tmp_path / "out"), "--budget", "0.5"]) == 2
     assert "budget" in capsys.readouterr().out
@@ -326,7 +327,7 @@ def test_api_refusals_say_what_to_do(recording, tmp_path, monkeypatch, capsys):
 
 def test_stopping_with_ctrl_c_stops_the_session_too(recording, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("VIDEO2SHEET_HOME", str(tmp_path / "home"))
-    client = FakeClient(FULL_RUN[:5] + [KeyboardInterrupt()])
+    client = FakeClient([*FULL_RUN[:5], KeyboardInterrupt()])
     monkeypatch.setattr(cli, "_client", lambda: client)
     assert cli.main(["make", str(recording), "-o", str(tmp_path / "out")]) == 130
     assert client.sent[-1] == {"type": "user.interrupt"}
@@ -384,7 +385,7 @@ def test_requests_through_the_real_sdk(recording, tmp_path, monkeypatch):
         if path.endswith("/events") and request.method == "GET":
             sent = [b["events"][0] for m, p, b, _ in requests if m == "POST" and p.endswith("/events")]
             echoed = [dict(e, id=f"evt_sent_{i}") for i, e in enumerate(sent)]
-            return httpx2.Response(200, json={"data": [use] + echoed, "next_page": None})
+            return httpx2.Response(200, json={"data": [use, *echoed], "next_page": None})
         if path.endswith("/events"):
             return httpx2.Response(200, json={"data": body["events"]})
         if path == "/v1/environments":

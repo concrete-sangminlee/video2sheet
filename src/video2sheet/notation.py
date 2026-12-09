@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from fractions import Fraction
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -115,7 +115,7 @@ class WrittenScore:
 # ---------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=None)
+@cache
 def metric_units(time_signature: str) -> tuple[Fraction, ...]:
     """Lengths, in quarter notes, of the nested units of a bar, largest first.
 
@@ -196,8 +196,10 @@ def _writable(start: Fraction, end: Fraction, is_rest: bool, units: tuple[Fracti
     return length == 3 * here and 4 * here in units and 4 * here <= beat and end % (4 * here) == 0
 
 
-@lru_cache(maxsize=None)
-def split_span(start: Fraction, end: Fraction, is_rest: bool, time_signature: str) -> tuple[tuple[Fraction, Fraction], ...]:
+@cache
+def split_span(
+    start: Fraction, end: Fraction, is_rest: bool, time_signature: str
+) -> tuple[tuple[Fraction, Fraction], ...]:
     """Cut a span inside one bar into pieces that can each be written as a single symbol."""
     units = metric_units(time_signature)
     if _writable(start, end, is_rest, units, METERS[time_signature][1]):
@@ -219,7 +221,9 @@ def _cut_bar(
     """Split one bar's spans (start, end, pitches, tied in, tied out) into written segments."""
     beat = meter.beat_quarters
     boundaries = {p for start, end, *_ in spans for p in (start, end)}
-    triplet_beats = {int(p // beat) for p in boundaries if (p / beat * 3).denominator == 1 and (p / beat).denominator == 3}
+    triplet_beats = {
+        int(p // beat) for p in boundaries if (p / beat * 3).denominator == 1 and (p / beat).denominator == 3
+    }
 
     segments: list[Segment] = []
     for start, end, pitches, tied_in, tied_out in spans:
@@ -258,7 +262,9 @@ def _cut_bar(
 # ---------------------------------------------------------------------------
 
 
-def _quantize(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[list[tuple[Fraction, Fraction, Note]], dict]:
+def _quantize(
+    notes: list[Note], meter: Meter, options: ScoreOptions
+) -> tuple[list[tuple[Fraction, Fraction, Note]], dict]:
     """Snap note starts and ends to the grid. Returns (start, end, note) in quarter notes."""
     beat = meter.beat_quarters
     slots = _SLOTS_PER_QUARTER[options.finest] * beat
@@ -291,7 +297,7 @@ def _quantize(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[l
     quantized = []
     errors = []
     periods = np.diff(meter.beats)
-    for note, start, end, index in zip(notes, starts, ends, beat_of):
+    for note, start, end, index in zip(notes, starts, ends, beat_of, strict=True):
         q_start = snap(float(start), int(index))
         end_index = int(np.floor(end + 1e-9))
         q_end = snap(float(end), end_index)
@@ -377,7 +383,7 @@ def _staff_events(
         if len(pitches) > keep:
             anchor = pitches[-1] if keep_top else pitches[0]
             others = sorted((p for p in pitches if p != anchor), key=lambda p: unique[p][1].velocity, reverse=True)
-            pitches = sorted([anchor] + others[: keep - 1])
+            pitches = sorted([anchor, *others[:keep - 1]])
         chords.append((start, {p: unique[p] for p in pitches}))
 
     # Each attack becomes one span, or two when some of its notes are held past the next attack.
@@ -470,7 +476,11 @@ def _two_voices(spans: list[tuple[Fraction, Fraction, tuple[int, ...]]]) -> list
         voices = {span[3] for span in stretch}
         upper = 0
         if len(voices) == 2:
-            mean = {v: sum(height(span[2]) for span in stretch if span[3] == v) / sum(1 for span in stretch if span[3] == v) for v in voices}
+            mean = {
+                v: sum(height(span[2]) for span in stretch if span[3] == v)
+                / sum(1 for span in stretch if span[3] == v)
+                for v in voices
+            }
             upper = 0 if mean[0] >= mean[1] else 1
         for start, end, pitches, voice in stretch:
             events.append(Event(start, end, tuple(sorted(pitches)), 0 if (len(voices) == 1 or voice == upper) else 1))
@@ -513,7 +523,7 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
 
     right: list[tuple[Fraction, list]] = []
     left: list[tuple[Fraction, list]] = []
-    for (start, members), threshold in zip(ordered, thresholds):
+    for (start, members), threshold in zip(ordered, thresholds, strict=True):
         high = [m for m in members if m[1].pitch >= threshold]
         low = [m for m in members if m[1].pitch < threshold]
         if high:
@@ -590,10 +600,12 @@ def _clef_for(events: list[Event], default_treble: bool) -> str:
     return "treble" if median > 64 else "bass"
 
 
-def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions = ScoreOptions()) -> WrittenScore:
+def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions | None = None) -> WrittenScore:
     """Write the notes out as sheet music under the given meter and key."""
-    from music21 import chord, clef, duration, layout, metadata, meter as m21meter, note, pitch, stream, tempo, tie
+    options = options if options is not None else ScoreOptions()
+    from music21 import chord, clef, duration, layout, metadata, note, pitch, stream, tempo, tie
     from music21 import key as m21key
+    from music21 import meter as m21meter
 
     if options.finest not in _SLOTS_PER_QUARTER:
         raise ValueError(f'finest must be one of {sorted(_SLOTS_PER_QUARTER)}, not {options.finest!r}.')
@@ -695,7 +707,9 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
             "notes_outside_key": round(sum(1 for p in written if not key.in_scale(p)) / len(written), 2),
             "shortest_values_share": round(sum(1 for x in lengths if x <= beat / 4) / max(1, len(lengths)), 2),
             "range": [
-                [min(p for e in events for p in e.pitches), max(p for e in events for p in e.pitches)] if events else None
+                [min(p for e in events for p in e.pitches), max(p for e in events for p in e.pitches)]
+                if events
+                else None
                 for events in staves
             ],
         }

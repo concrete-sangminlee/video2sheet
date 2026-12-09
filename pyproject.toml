@@ -5,9 +5,23 @@ build-backend = "hatchling.build"
 [project]
 name = "video2sheet"
 version = "0.1.0"
-description = "AI agent that generates sheet music (score) from a YouTube video (music) link"
+description = "Turn a music video or recording into sheet music (PDF, MusicXML, MIDI), optionally with a Claude agent"
 readme = "README.md"
 requires-python = ">=3.11"
+keywords = ["sheet music", "music transcription", "score", "musicxml", "midi", "youtube", "claude", "agent"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+    "Topic :: Artistic Software",
+]
 dependencies = [
     "anthropic>=2.18",
     "librosa>=0.10.2",
@@ -27,7 +41,11 @@ dependencies = [
 # The accurate piano model. PyTorch is large; for a CPU-only build install it first with
 #   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 piano = ["transkun>=2.0", "torch>=2.2", "torchaudio>=2.2"]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff==0.17.6"]
+
+[project.urls]
+Homepage = "https://github.com/concrete-sangminlee/video2sheet"
+Issues = "https://github.com/concrete-sangminlee/video2sheet/issues"
 
 [project.scripts]
 video2sheet = "video2sheet.cli:main"
@@ -37,3 +55,16 @@ packages = ["src/video2sheet"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "RUF"]
+# int(round(x)) stays: round() of a NumPy scalar can return a NumPy number, not an int.
+ignore = ["RUF046"]
+
+[tool.ruff.lint.isort]
+# The tests and benchmarks import each other's helpers by module name.
+known-first-party = ["video2sheet", "pieces", "synth", "run", "soundfont", "real"]

@@ -32,7 +32,8 @@ def _header(title: str, subtitle: str) -> str:
     lines = [f'<text x="9500" y="430" text-anchor="middle" font-size="600px">{_escape(title)}</text>']
     if subtitle.strip():
         lines.append(
-            f'<text x="19000" y="900" text-anchor="end" font-size="290px" font-style="italic">{_escape(subtitle)}</text>'
+            '<text x="19000" y="900" text-anchor="end" font-size="290px" font-style="italic">'
+            f"{_escape(subtitle)}</text>"
         )
     return '<g class="pgHead">' + "".join(lines) + "</g>"
 

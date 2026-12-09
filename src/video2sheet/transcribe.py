@@ -150,7 +150,7 @@ def decode_notes(
         remaining[start:end, max(0, f - 1) : f + 2] = 0
 
     # Latest onsets first, so each note stops where the next attack on that pitch begins.
-    for start, f in zip(onset_t[::-1], onset_f[::-1]):
+    for start, f in zip(onset_t[::-1], onset_f[::-1], strict=True):
         if start >= n_frames - 1:
             continue
         i, below = start + 1, 0

@@ -162,7 +162,7 @@ class Jobs:
             job.status = "running"
             try:
                 run_job(job, self.monthly_limit)
-            except Exception as error:  # noqa: BLE001 - shown on the job's page
+            except Exception as error:
                 job.status = "failed"
                 job.error = _explain(error)
                 if job.error.startswith("Something went wrong"):
@@ -214,7 +214,9 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
                         f'{summary["key"]}, {meter["bpm"]:.0f} bpm, {summary["pages"]} page(s).')
         if summary.get("other_meters"):
             other = summary["other_meters"][0]
-            job.notes.append(f"If the rhythm reads wrong, try time {other['time_signature']} at {other['bpm']:.0f} bpm.")
+            job.notes.append(
+                f"If the rhythm reads wrong, try time {other['time_signature']} at {other['bpm']:.0f} bpm."
+            )
         job.status = "done"
         return
 
@@ -259,7 +261,8 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
 
 _STYLE = """
 :root{color-scheme:light dark;--fg:#1d1d1f;--bg:#f6f5f1;--card:#fff;--muted:#6b6b6b;--accent:#2a5bd7;--bad:#b3261e}
-@media (prefers-color-scheme:dark){:root{--fg:#ececec;--bg:#161616;--card:#222;--muted:#a0a0a0;--accent:#8ab0ff;--bad:#ff8a80}}
+@media (prefers-color-scheme:dark){
+:root{--fg:#ececec;--bg:#161616;--card:#222;--muted:#a0a0a0;--accent:#8ab0ff;--bad:#ff8a80}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
 main{max-width:760px;margin:0 auto;padding:24px 16px 64px}h1{font-size:1.6rem;margin:.2em 0 .6em}
 h2{font-size:1.15rem;margin:1.6em 0 .5em}.card{background:var(--card);border-radius:10px;padding:18px 20px;
@@ -284,7 +287,7 @@ def _page(title: str, body: str, refresh: int | None = None) -> bytes:
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         f"<meta name=\"robots\" content=\"noindex\">{meta}<title>{html.escape(title)} · video2sheet</title>"
         f"<style>{_STYLE}</style></head><body><main>{body}</main></body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _login_page(message: str = "") -> bytes:
@@ -304,7 +307,8 @@ def _home_page(jobs: list[WebJob], spending_line: str, message: str = "") -> byt
         f'<li><a href="/jobs/{j.id}">{html.escape(j.label)}</a> — {j.kind}, {j.status}</li>' for j in jobs
     ) or "<li>None yet.</li>"
     return _page("Make sheet music", f"""
-<header><h1>Make sheet music</h1><form method="post" action="/logout"><button class="plain">Sign out</button></form></header>
+<header><h1>Make sheet music</h1>
+<form method="post" action="/logout"><button class="plain">Sign out</button></form></header>
 <div class="card"><form method="post" action="/jobs" enctype="multipart/form-data">
 {error}
 <label for="link">Video link</label>
@@ -324,7 +328,8 @@ tries again where they look wrong (uses your Claude API credit)</label>
 <div><label for="budget">Most the agent may spend ($)</label>
 <input id="budget" name="budget" type="number" min="0.5" step="0.5" value="1"></div>
 <div><label for="model">Note model</label><select id="model" name="model">
-<option value="auto">Best available</option><option value="piano">Piano</option><option value="general">Any instrument</option>
+<option value="auto">Best available</option><option value="piano">Piano</option>
+<option value="general">Any instrument</option>
 </select></div></div>
 
 <h2>What you already know (optional)</h2>
@@ -467,7 +472,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "video2sheet"
     sys_version = ""
 
-    def log_message(self, format, *args):  # noqa: A002 - the base class's name
+    def log_message(self, format, *args):
         sys.stderr.write(f"{self.log_date_time_string()} {format % args}\n")
 
     # -- helpers
@@ -551,10 +556,10 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- routes
 
-    def do_HEAD(self):  # noqa: N802 - the base class's name
+    def do_HEAD(self):
         self.do_GET()
 
-    def do_GET(self):  # noqa: N802
+    def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/health":
             return self._send(HTTPStatus.OK, b"ok", "text/plain; charset=utf-8")
@@ -583,7 +588,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(HTTPStatus.OK, file.read_bytes(), content_type,
                           [("Content-Disposition", f'{disposition}; filename="{file.name}"')])
 
-    def do_POST(self):  # noqa: N802
+    def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/login":
             body = self._body()

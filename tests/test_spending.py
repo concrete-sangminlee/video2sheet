@@ -1,12 +1,12 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 from video2sheet import spending
 
-DECEMBER = datetime(2026, 12, 9, tzinfo=timezone.utc).timestamp()
-JANUARY = datetime(2027, 1, 2, tzinfo=timezone.utc).timestamp()
+DECEMBER = datetime(2026, 12, 9, tzinfo=UTC).timestamp()
+JANUARY = datetime(2027, 1, 2, tzinfo=UTC).timestamp()
 
 
 def test_runs_count_at_their_budget_until_their_cost_is_known(tmp_path):
@@ -30,7 +30,7 @@ def test_the_limit_lowers_the_budget_then_stops_new_runs(tmp_path):
     spending.settle(spending.reserve(8.0, "x", ledger, DECEMBER), 8.0, path=ledger)
     assert spending.allowed_budget(3.0, 10.0, ledger, DECEMBER) == pytest.approx(2.0)
     spending.settle(spending.reserve(1.8, "y", ledger, DECEMBER), 1.8, path=ledger)
-    with pytest.raises(spending.LimitReached, match="limit of \\$10.00 is used up"):
+    with pytest.raises(spending.LimitReached, match=r"limit of \$10\.00 is used up"):
         spending.allowed_budget(3.0, 10.0, ledger, DECEMBER)
     assert spending.allowed_budget(3.0, 10.0, ledger, JANUARY) == 3.0
 

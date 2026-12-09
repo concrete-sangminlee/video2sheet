@@ -38,7 +38,11 @@ def _result_event(tool_use_id: str, result: ToolResult) -> dict:
         content.append(
             {
                 "type": "image",
-                "source": {"type": "base64", "media_type": "image/png", "data": base64.standard_b64encode(png).decode()},
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": base64.standard_b64encode(png).decode(),
+                },
             }
         )
     return {

@@ -57,7 +57,10 @@ def explain(error: BaseException) -> str:
     from . import provision
 
     if isinstance(error, NotSignedIn):
-        return f"This uses the Claude API, and nobody is signed in. {SIGN_IN_HINT} `video2sheet quick` works without it."
+        return (
+            f"This uses the Claude API, and nobody is signed in. {SIGN_IN_HINT} "
+            "`video2sheet quick` works without it."
+        )
     if isinstance(error, spending.LimitReached):
         return str(error)
     text = f"The Claude API refused the request: {error}"
@@ -83,7 +86,7 @@ def report(job: Job, outcome: Outcome) -> str:
     lines += ["", f"Agent session: {outcome.trace_url}"]
     if outcome.cost is not None:
         lines += [f"Cost: ${outcome.cost:.2f} at list prices"]
-    return "\n".join(lines + [""])
+    return "\n".join([*lines, ""])
 
 
 def make(

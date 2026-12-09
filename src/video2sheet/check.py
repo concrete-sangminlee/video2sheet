@@ -41,7 +41,8 @@ def _piano_model() -> Finding:
 
     if piano.available():
         return Finding("piano note model", True, "installed", "--model piano")
-    return Finding("piano note model", False, 'not installed (optional, much better on piano): pip install -e ".[piano]"',
+    return Finding("piano note model", False,
+                   'not installed (optional, much better on piano): pip install -e ".[piano]"',
                    "--model piano")
 
 
@@ -57,7 +58,7 @@ def _sign_in(online: bool, connect: Callable[[], object]) -> Finding:
         return Finding("Claude API sign-in", True, f"{how} (not tried, --offline)", "make")
     try:
         client.models.list(limit=1)
-    except Exception as error:  # noqa: BLE001 - any failure here is worth reporting as such
+    except Exception as error:
         return Finding("Claude API sign-in", False, f"{how}, but the API refused it: {explain(error)}", "make")
     return Finding("Claude API sign-in", True, f"{how}, accepted by the API", "make")
 
@@ -86,7 +87,7 @@ def _spending() -> Finding:
 
 
 def _web_password() -> Finding:
-    from .web import PASSWORD_VARIABLE, MIN_PASSWORD_LENGTH
+    from .web import MIN_PASSWORD_LENGTH, PASSWORD_VARIABLE
 
     password = os.environ.get(PASSWORD_VARIABLE, "")
     if not password:

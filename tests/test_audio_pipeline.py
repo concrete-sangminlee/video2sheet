@@ -7,8 +7,8 @@ import synth
 from pieces import BY_NAME
 from video2sheet import audio, cli, render
 from video2sheet.audio import AudioError, is_url, local_audio, parse_time
-from video2sheet.notation import ScoreOptions, build_score
 from video2sheet.harmony import parse_key
+from video2sheet.notation import ScoreOptions, build_score
 from video2sheet.pipeline import Choices, analyze, run
 from video2sheet.rhythm import constant_meter
 from video2sheet.transcribe import transcribe, transcribe_general
@@ -63,8 +63,10 @@ def test_general_model_hears_the_tune(recording):
 def test_score_is_engraved(tmp_path):
     piece = BY_NAME["minuet_in_g"]
     notes = piece.perform()
-    score = build_score(notes, constant_meter(notes, 120, "3/4", 0.6), parse_key("G major"), ScoreOptions(title="Minuet"))
-    svgs = render.render_svg(score.write_musicxml(tmp_path / "s.musicxml"), title="Minuet & Trio", subtitle="J. S. Bach")
+    meter = constant_meter(notes, 120, "3/4", 0.6)
+    score = build_score(notes, meter, parse_key("G major"), ScoreOptions(title="Minuet"))
+    xml_path = score.write_musicxml(tmp_path / "s.musicxml")
+    svgs = render.render_svg(xml_path, title="Minuet & Trio", subtitle="J. S. Bach")
     assert len(svgs) == 1 and "Minuet &amp; Trio" in svgs[0] and "J. S. Bach" in svgs[0]
     assert render.svg_to_png(svgs[0], width=600)[:8] == b"\x89PNG\r\n\x1a\n"
     assert render.write_pdf(svgs, tmp_path / "s.pdf").read_bytes()[:4] == b"%PDF"
@@ -125,7 +127,9 @@ def test_whole_job_writes_every_file(recording, tmp_path):
 
 
 def test_command_line(recording, tmp_path, capsys):
-    code = cli.main(["quick", str(recording), "-o", str(tmp_path / "cli"), "--model", "general", "--time", "4/4", "--bpm", "100"])
+    code = cli.main(
+        ["quick", str(recording), "-o", str(tmp_path / "cli"), "--model", "general", "--time", "4/4", "--bpm", "100"]
+    )
     assert code == 0
     assert "4/4" in capsys.readouterr().out
     assert (tmp_path / "cli" / "score.pdf").exists()

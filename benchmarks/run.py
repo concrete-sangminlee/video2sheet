@@ -28,15 +28,14 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from pieces import BY_NAME, PIECES, Piece  # noqa: E402
-from soundfont import render  # noqa: E402
-
-from video2sheet import notation  # noqa: E402
-from video2sheet.harmony import estimate_keys  # noqa: E402
-from video2sheet.notes import Note  # noqa: E402
-from video2sheet.pipeline import analyze  # noqa: E402
-from video2sheet.rhythm import METERS, Meter, estimate_meters  # noqa: E402
-from video2sheet.transcribe import transcribe  # noqa: E402
+from pieces import BY_NAME, PIECES, Piece
+from soundfont import render
+from video2sheet import notation
+from video2sheet.harmony import estimate_keys
+from video2sheet.notes import Note
+from video2sheet.pipeline import analyze
+from video2sheet.rhythm import METERS, Meter, estimate_meters
+from video2sheet.transcribe import transcribe
 
 LEAD_IN = 0.6
 
@@ -57,7 +56,7 @@ def note_f1(detected: list[Note], truth: list[Note], tolerance: float = 0.05) ->
 
 
 def meter_verdict(piece: Piece, meter: Meter) -> str:
-    per_bar, beat_quarters, compound = METERS[piece.time_signature]
+    per_bar, beat_quarters, _compound = METERS[piece.time_signature]
     seconds_per_quarter = 60 / piece.qpm
     true_bar = float(piece.bar_length) * seconds_per_quarter
     true_beat = float(beat_quarters) * seconds_per_quarter
