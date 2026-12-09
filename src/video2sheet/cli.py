@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import signal
 import sys
@@ -38,7 +39,11 @@ def _add_musical_wishes(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--key", help='the key, if you know it, e.g. "G major" or "F# minor"')
     parser.add_argument("--time", dest="time_signature", help="the time signature, if you know it, e.g. 3/4 or 6/8")
     parser.add_argument("--bpm", type=float, help="beats per minute, if you know it")
-    parser.add_argument("--melody", action="store_true", help="write only the top line, on one staff")
+    written = parser.add_mutually_exclusive_group()
+    written.add_argument("--melody", action="store_const", dest="arrangement", const="melody", default="piano",
+                         help="write only the top line, on one staff")
+    written.add_argument("--violin", action="store_const", dest="arrangement", const="violin",
+                         help="write a violin part: the top line on one staff, in the violin's range")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -91,6 +96,10 @@ def build_parser() -> argparse.ArgumentParser:
                        help="most one agent job may spend, whatever the page asks (default: %(default)s)")
     serve.add_argument("--monthly-limit", type=float, metavar="DOLLARS",
                        help=f"most the agent may spend in a calendar month (default: {spending.LIMIT_VARIABLE})")
+    serve.add_argument("--instrument", choices=("piano", "violin", "melody"),
+                       default=os.environ.get("V2S_INSTRUMENT") or "piano",
+                       help="what the page writes for unless told otherwise "
+                            "(default: V2S_INSTRUMENT, or %(default)s)")
 
     check = commands.add_parser("check", help="see what is installed and what is missing")
     check.add_argument("--offline", action="store_true", help="do not try the Claude API sign-in")
@@ -111,6 +120,8 @@ def _client():
 
 
 def _wishes(args: argparse.Namespace) -> list[str]:
+    from .agent.make import ARRANGEMENT_WISHES
+
     wishes = []
     if args.title:
         wishes.append(f'Print the title "{args.title}".')
@@ -128,8 +139,8 @@ def _wishes(args: argparse.Namespace) -> list[str]:
         wishes.append(f"The time signature is {args.time_signature}.")
     if args.bpm:
         wishes.append(f"The tempo is about {args.bpm:g} beats per minute.")
-    if args.melody:
-        wishes.append("Write only the melody, on one staff.")
+    if args.arrangement in ARRANGEMENT_WISHES:
+        wishes.append(ARRANGEMENT_WISHES[args.arrangement])
     return wishes + list(args.hint)
 
 
@@ -232,7 +243,7 @@ def _quick(args: argparse.Namespace) -> int:
         bpm=args.bpm,
         finest=args.finest,
         triplets=not args.no_triplets,
-        arrangement="melody" if args.melody else "piano",
+        arrangement=args.arrangement,
         split_pitch=args.split,
         voices=1 if args.one_voice else 2,
         cookies_from_browser=args.cookies_from_browser,
@@ -255,7 +266,7 @@ def _serve(args: argparse.Namespace) -> int:
     from . import web
 
     server = web.serve(args.host, args.port, args.workdir, monthly_limit=_monthly_limit(args),
-                       max_budget=args.max_budget)
+                       max_budget=args.max_budget, instrument=args.instrument)
     host, port = server.server_address[:2]
     shown = "localhost" if host in ("127.0.0.1", "::1") else host
     print(f"video2sheet is serving at http://{shown}:{port} (Ctrl+C stops it).", file=sys.stderr)

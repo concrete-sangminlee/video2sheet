@@ -60,11 +60,31 @@ class _Quiet:
     warning = error = debug
 
 
+def _bundled_deno() -> str | None:
+    """The Deno that comes with video2sheet (the deno package), even where it is not on PATH."""
+    try:
+        from deno import find_deno_bin
+    except ImportError:
+        return None
+    try:
+        return find_deno_bin()
+    except FileNotFoundError:
+        return None
+
+
+def javascript_runtimes() -> dict[str, str]:
+    """The JavaScript runtimes yt-dlp can use to read YouTube's pages, name to path, best first."""
+    found = {name: path for name in ("deno", "node", "bun") if (path := shutil.which(name))}
+    if "deno" not in found and (deno := _bundled_deno()):
+        found = {"deno": deno, **found}
+    return found
+
+
 def _options(cookies_from_browser: str | None, cookies: str | None) -> dict:
     options: dict = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True, "logger": _Quiet()}
-    runtimes = {name: {} for name in ("deno", "node", "bun") if shutil.which(name)}
+    runtimes = javascript_runtimes()
     if runtimes:
-        options["js_runtimes"] = runtimes
+        options["js_runtimes"] = {name: {"path": path} for name, path in runtimes.items()}
     if cookies_from_browser:
         options["cookiesfrombrowser"] = (cookies_from_browser,)
     if cookies:

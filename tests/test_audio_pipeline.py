@@ -9,7 +9,7 @@ from video2sheet import audio, cli, render
 from video2sheet.audio import AudioError, is_url, local_audio, parse_time
 from video2sheet.harmony import parse_key
 from video2sheet.notation import ScoreOptions, build_score
-from video2sheet.pipeline import Choices, analyze, run
+from video2sheet.pipeline import Choices, analyze, model_for, run
 from video2sheet.rhythm import constant_meter
 from video2sheet.transcribe import transcribe, transcribe_general
 
@@ -135,3 +135,22 @@ def test_command_line(recording, tmp_path, capsys):
     assert (tmp_path / "cli" / "score.pdf").exists()
     assert cli.main(["quick", str(tmp_path / "missing.wav")]) == 1
     assert "no file" in capsys.readouterr().err
+
+
+def test_a_violin_part_listens_with_the_general_model():
+    assert model_for(Choices(arrangement="violin")) == "general"
+    assert model_for(Choices(arrangement="violin", model="piano")) == "piano"  # unless asked
+    assert model_for(Choices()) == "auto"
+    assert model_for(Choices(arrangement="melody")) == "auto"
+
+
+def test_the_instrument_is_chosen_on_the_command_line(capsys):
+    parser = cli.build_parser()
+    assert parser.parse_args(["quick", "a.wav"]).arrangement == "piano"
+    assert parser.parse_args(["quick", "a.wav", "--violin"]).arrangement == "violin"
+    assert parser.parse_args(["make", "a.wav", "--melody"]).arrangement == "melody"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["quick", "a.wav", "--violin", "--melody"])
+    assert "not allowed with" in capsys.readouterr().err
+    assert parser.parse_args(["serve"]).instrument == "piano"
+    assert parser.parse_args(["serve", "--instrument", "violin"]).instrument == "violin"

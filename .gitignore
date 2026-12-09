@@ -8,3 +8,6 @@ build/
 # Per-run working files and generated scores
 .video2sheet/
 output/
+
+# Secrets for deploy/home (and anything like it) stay on the computer that runs it
+.env

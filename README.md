@@ -1,7 +1,7 @@
 # video2sheet
 
 Turn a music video into sheet music. Give it a YouTube link (or an audio file) and
-it writes a piano score as PDF, MusicXML and MIDI.
+it writes a score for piano, for violin, or of the melody alone, as PDF, MusicXML and MIDI.
 
 ![Greensleeves, transcribed from a recording](docs/example-greensleeves.png)
 
@@ -16,8 +16,8 @@ There are two ways to run it:
 - **`video2sheet quick`** does one pass with the best automatic guess. Free, offline
   once the audio is on disk, and you correct it yourself with `--time`, `--bpm`, `--key`.
 
-Either can also run as a **web page behind a password** (`video2sheet serve`), on your
-own computer or online; see [The web page](#the-web-page).
+Either can also run as a **web page behind a password** (`video2sheet serve`) that works
+on a phone: paste a YouTube link, get the score. See [The web page](#the-web-page).
 
 > **Status:** `quick` is measured on the benchmark below. `make` is complete and tested
 > against a scripted copy of the Claude API, but has not yet been run against the real
@@ -72,12 +72,20 @@ These are clean recordings of simple pieces. Real videos are harder:
   three independent lines in one hand do not. Where the pedal or the room makes notes
   ring on, held notes can be overdone: `--one-voice` turns second voices off.
 - **The split between the hands is a guess** based on what fits under each hand.
+- **A violin part** (`--violin`) is the top line of what was heard, on one treble staff,
+  moved by whole octaves into the violin's range (from the open G string up); a stray
+  note below it goes up an octave on its own. With an accompaniment, the top line is
+  sometimes the accompaniment's where the violin rests or holds a note. It uses the
+  `general` note model unless you choose another: the piano model hears every
+  instrument as a piano. No bowings or fingerings.
 - No dynamics, pedal marks, fingering or lyrics.
 - Nothing here has been checked against a real YouTube download yet (see below).
 
 ## Install
 
-Needs Python 3.11 or newer and [ffmpeg](https://ffmpeg.org) (for video links).
+Needs Python 3.11 or newer and [ffmpeg](https://ffmpeg.org) (for video links). The
+JavaScript runtime that YouTube downloads need ([Deno](https://deno.com)) is installed
+with it.
 
 ```bash
 pip install -e .
@@ -137,6 +145,7 @@ Options for both commands (`--help` lists all):
 | `--model piano\|general` | note model; default uses `piano` when installed |
 | `--start 0:30 --end 2:15` | transcribe only part of the recording |
 | `--time 6/8`, `--bpm 60`, `--key "A minor"` | what you already know; `quick` obeys, the agent starts from it |
+| `--violin` | a violin part: the top line on one treble staff, in the violin's range |
 | `--melody` | only the top line, on one staff |
 | `--cookies-from-browser chrome` | use your browser's sign-in if the site asks for one |
 
@@ -216,14 +225,18 @@ video2sheet serve
 
 The first command asks for a password of your choosing, without showing it or keeping it
 in your shell's history. The second serves http://localhost:8000: a form for a link or an
-audio file with the options above, the month's spending, and the finished jobs with their
-downloads. Nothing works until the password is entered. Wrong passwords lock the door
-for a while, a sign-in lasts 12 hours, one job runs at a time, and agent jobs keep to the
-monthly limit and to `--max-budget` (default $3) each.
+audio file, what to write it for (violin, piano or the melody), more options folded away,
+and the finished scores. It fits a phone's screen and can be added to its home screen.
+Nothing works until the password is entered. Wrong passwords lock the door for a while,
+a sign-in lasts 12 hours (30 days on a device you ask it to remember), one job runs at a
+time, and agent jobs keep to the monthly limit and to `--max-budget` (default $3) each.
+`--instrument violin` (or `V2S_INSTRUMENT=violin`) makes violin the first choice.
 
-[docs/deploy.md](docs/deploy.md) explains how to reach it from anywhere: from your own
-computer through a free Cloudflare tunnel, in Docker (`Dockerfile`), or as a Hugging Face
-Space (`deploy/huggingface/`), and how to keep the password and the API key out of files.
+[docs/deploy.md](docs/deploy.md) explains how to reach it from anywhere. The easiest for
+someone who only has a phone: a computer at home that stays on runs it in Docker
+(`deploy/home/`), and Tailscale Funnel gives it a fixed address for free. It also covers a
+quick Cloudflare tunnel from your own computer, a Hugging Face Space
+(`deploy/huggingface/`), and keeping the password and the API key safe.
 
 ## How it works
 

@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
 
+from ..home import state_home
 from .prompt import AGENT_NAME, MODEL, SYSTEM_PROMPT
 from .tools import TOOLS
 
@@ -19,8 +19,7 @@ ENVIRONMENT_NAME = "video2sheet"
 
 
 def config_path() -> Path:
-    home = os.environ.get("VIDEO2SHEET_HOME")
-    return (Path(home) if home else Path.home() / ".video2sheet") / "agent.json"
+    return state_home() / "agent.json"
 
 
 def _fingerprint() -> str:

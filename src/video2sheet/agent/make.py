@@ -23,6 +23,16 @@ STOP_REASONS = {
 }
 
 
+ARRANGEMENT_WISHES = {
+    "melody": "Write only the melody, on one staff.",
+    "violin": (
+        "Write it for violin: one staff in the treble clef, the top line only, in the violin's range "
+        "(build_score with arrangement 'violin'). Unless the recording is a solo piano, use the general "
+        "note model: the piano model hears every instrument as a piano."
+    ),
+}
+
+
 class NotSignedIn(Exception):
     """No Claude API credentials on this computer."""
 

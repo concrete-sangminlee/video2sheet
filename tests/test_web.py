@@ -84,6 +84,62 @@ def test_nothing_works_without_the_password(server):
     assert call(server, "GET", "/health")[2] == b"ok"
 
 
+def test_a_phone_can_be_remembered(server):
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    _, headers, _ = call(server, "POST", "/login", f"password={PASSWORD}&remember=1".encode(), form)
+    assert f"Max-Age={web.REMEMBER_SECONDS}" in headers["Set-Cookie"]
+    _, headers, _ = call(server, "POST", "/login", f"password={PASSWORD}".encode(), form)
+    assert f"Max-Age={web.SESSION_SECONDS}" in headers["Set-Cookie"]
+
+
+def test_sign_ins_outlive_a_restart_but_not_a_new_password(tmp_path):
+    now = [1_000_000.0]
+    gate = web.Gate(PASSWORD, clock=lambda: now[0], state=tmp_path)
+    kept = gate.sign_in("a", PASSWORD, remember=True)
+    gone = gate.sign_in("a", PASSWORD, remember=True)
+    gate.sign_out(gone)
+    restarted = web.Gate(PASSWORD, clock=lambda: now[0], state=tmp_path)
+    assert restarted.valid(kept) and not restarted.valid(gone)
+    assert not web.Gate("a different password", clock=lambda: now[0], state=tmp_path).valid(kept)
+    assert not restarted.valid(kept[:-1] + ("0" if kept[-1] != "0" else "1"))  # tampered
+    assert not restarted.valid("9999999999.made-up.0000") and not restarted.valid("garbage ü")
+    now[0] += web.REMEMBER_SECONDS + 1
+    assert not restarted.valid(kept)
+    assert oct((tmp_path / "web-secret").stat().st_mode & 0o777) == "0o600"
+
+
+def test_the_home_screen_icon_needs_no_sign_in(server):
+    status, headers, data = call(server, "GET", "/manifest.webmanifest")
+    assert status == 200 and headers["Content-Type"] == "application/manifest+json"
+    assert b'"/icon-512.png"' in data
+    for path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"):
+        status, headers, data = call(server, "GET", path)
+        assert status == 200 and headers["Content-Type"] == "image/png" and data.startswith(b"\x89PNG")
+
+
+def test_the_page_writes_for_the_chosen_instrument(server, monkeypatch):
+    server.instrument = "violin"
+    cookie = sign_in(server)
+    page = call(server, "GET", "/", cookie=cookie)[2]
+    assert b'<option value="violin" selected>' in page
+    seen = {}
+    monkeypatch.setattr(web, "run_job", lambda job, limit: seen.update(job.options))
+    body, headers = multipart({"link": "https://youtu.be/abc", "instrument": "violin"})
+    assert call(server, "POST", "/jobs", body, headers, cookie)[0] == 303
+    deadline = time.time() + 10
+    while not seen and time.time() < deadline:
+        time.sleep(0.05)
+    assert seen["arrangement"] == "violin" and seen["kind"] == "quick"
+    body, headers = multipart({"link": "https://youtu.be/abc", "instrument": "tuba"})
+    assert b"Unknown instrument" in call(server, "POST", "/jobs", body, headers, cookie)[2]
+
+
+def test_range_notes_say_what_was_moved():
+    assert web._range_notes({"octave_shift": 12, "low_notes_raised": 1}) == [
+        "Moved up 1 octave to fit the violin.", "1 note below the open G string was raised an octave."]
+    assert web._range_notes({"octave_shift": 0}) == []
+
+
 def test_signing_in_and_out(server):
     cookie = sign_in(server)
     status, headers, page = call(server, "GET", "/", cookie=cookie)
@@ -134,6 +190,8 @@ def test_lockouts_count_the_real_visitor(peer, headers, expected):
 def test_a_short_password_is_refused(tmp_path):
     with pytest.raises(ValueError, match="at least"):
         web.serve("127.0.0.1", 0, tmp_path, password="short")
+    with pytest.raises(ValueError, match="instrument"):
+        web.serve("127.0.0.1", 0, tmp_path, password=PASSWORD, instrument="tuba")
 
 
 def test_bad_requests_are_explained(server):
@@ -178,9 +236,10 @@ def test_a_job_runs_and_only_its_files_can_be_downloaded(server, monkeypatch):
     assert seen["options"]["start"] == 30 and seen["options"]["hint"] == "a waltz"
 
     status, _, page = call(server, "GET", path, cookie=cookie)
-    assert b"Twinkle: 4/4, C major." in page and b"Sheet music (PDF)" in page
+    assert b"Twinkle: 4/4, C major." in page and b"Open the sheet music (PDF)" in page
     status, headers, data = call(server, "GET", f"{path}/pdf", cookie=cookie)
-    assert status == 200 and data == b"%PDF-1.4 fake" and "attachment" in headers["Content-Disposition"]
+    assert status == 200 and data == b"%PDF-1.4 fake"
+    assert headers["Content-Disposition"].startswith("inline")  # opens in the phone's PDF viewer
     assert call(server, "GET", f"{path}/pdf")[0] == 303  # not signed in
     for other in ("secret", "../secret.txt", "musicxml", "%2e%2e/secret.txt"):
         assert call(server, "GET", f"{path}/{other}", cookie=cookie)[0] == 404
@@ -196,7 +255,7 @@ def test_a_real_quick_job_from_an_upload(server, tmp_path):
     assert status == 303
     job = wait_for(server, response_headers["Location"], cookie)
     assert job.status == "done", job.error
-    assert job.headline.startswith('"Twinkle"')
+    assert job.label == "Twinkle" and job.headline.endswith("1 page(s).")
     status, headers, data = call(server, "GET", response_headers["Location"] + "/pdf", cookie=cookie)
     assert status == 200 and data.startswith(b"%PDF")
     status, headers, data = call(server, "GET", response_headers["Location"] + "/html", cookie=cookie)

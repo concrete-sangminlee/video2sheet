@@ -21,6 +21,12 @@ COPY pyproject.toml README.md THIRD_PARTY_NOTICES.md ./
 COPY src ./src
 RUN pip install --no-cache-dir ".[piano]"
 
+# YouTube changes often, and yt-dlp (which downloads from it) follows within days. A new
+# value here fetches the newest yt-dlp without rebuilding the rest:
+#   docker build --build-arg DOWNLOADER=$(date +%F) ...
+ARG DOWNLOADER=as-installed
+RUN pip install --no-cache-dir --upgrade "yt-dlp[default,deno]"
+
 RUN useradd --create-home --uid 1000 app \
     && mkdir -p /data \
     && chown app:app /data
