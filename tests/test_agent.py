@@ -418,3 +418,44 @@ def test_requests_through_the_real_sdk(recording, tmp_path, monkeypatch):
     sent = [body["events"][0] for method, path, body, _ in requests if method == "POST" and path.endswith("/events")]
     assert [e["type"] for e in sent] == ["user.message", "user.custom_tool_result"]  # each exactly once
     assert sent[1]["custom_tool_use_id"] == "evt_1" and sent[1]["is_error"] is False
+
+
+def test_make_keeps_to_the_monthly_limit(recording, tmp_path, monkeypatch, capsys):
+    from video2sheet import spending
+
+    monkeypatch.setenv("VIDEO2SHEET_HOME", str(tmp_path / "home"))
+    spending.settle(spending.reserve(9.6, "earlier.mp3"), 9.6)
+    client = FakeClient(FULL_RUN)
+    monkeypatch.setattr(cli, "_client", lambda: client)
+    assert cli.main(["make", str(recording), "-o", str(tmp_path / "out"), "--monthly-limit", "10"]) == 1
+    assert "used up" in capsys.readouterr().err
+    assert client.created["sessions"] == []
+
+    client.cost_cents = "55"
+    monkeypatch.setenv(spending.LIMIT_VARIABLE, "12")
+    assert cli.main(["make", str(recording), "-o", str(tmp_path / "out")]) == 0
+    assert "lowered to $2.40" in capsys.readouterr().err
+    assert client.created["sessions"][0]["budget"]["max_list_cost"]["amount"] == "240"
+    month = spending.month_summary(12)
+    assert month.runs == 2 and month.spent == pytest.approx(10.15)  # the run is counted at what it cost
+
+
+def test_a_refused_session_costs_nothing_in_the_record(recording, tmp_path, monkeypatch, capsys):
+    import anthropic
+    import httpx2
+
+    from video2sheet import spending
+
+    monkeypatch.setenv("VIDEO2SHEET_HOME", str(tmp_path / "home"))
+    client = FakeClient()
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/sessions")
+    error = anthropic.PermissionDeniedError("no", response=httpx2.Response(403, request=request), body=None)
+
+    def refuse(**kwargs):
+        raise error
+
+    client.beta.sessions.create = refuse
+    monkeypatch.setattr(cli, "_client", lambda: client)
+    assert cli.main(["make", str(recording), "-o", str(tmp_path / "out")]) == 1
+    month = spending.month_summary(None)
+    assert month.runs == 1 and month.spent == 0

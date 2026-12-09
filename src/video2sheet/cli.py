@@ -1,14 +1,15 @@
-"""Command line: video2sheet make | quick | setup."""
+"""Command line: video2sheet make | quick | serve | check | setup."""
 
 from __future__ import annotations
 
 import argparse
 import re
+import signal
 import sys
 from pathlib import Path
 
-from . import __version__
-from .audio import MAX_MINUTES, AudioError, is_url, parse_time
+from . import __version__, spending
+from .audio import MAX_MINUTES, AudioError, parse_time
 
 
 def _folder_name(source: str) -> str:
@@ -30,9 +31,6 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                         help="use this browser's sign-in when the video site asks for one (chrome, firefox, ...)")
     parser.add_argument("--cookies", metavar="FILE", help="a cookies.txt file to use for the download")
     parser.add_argument("--max-minutes", type=float, default=MAX_MINUTES, help="refuse longer videos (default: %(default)s)")
-
-
-SIGN_IN_HINT = "Sign in first: run `ant auth login`, or set the ANTHROPIC_API_KEY environment variable."
 
 
 def _add_musical_wishes(parser: argparse.ArgumentParser) -> None:
@@ -58,6 +56,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help='anything else the agent should know, e.g. --hint "it is a waltz" (repeatable)')
     make.add_argument("--budget", type=float, default=3.0, metavar="DOLLARS",
                       help="most the agent may spend on this job, at list prices (default: %(default)s)")
+    make.add_argument("--monthly-limit", type=float, metavar="DOLLARS",
+                      help="most make may spend from this computer in a calendar month "
+                           f"(default: the {spending.LIMIT_VARIABLE} environment variable, else no limit)")
 
     quick = commands.add_parser(
         "quick", help="transcribe in one pass, without AI review",
@@ -73,6 +74,24 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--one-voice", action="store_true",
                        help="never give held notes a second voice on the staff (tidier when the pedal blurs everything)")
 
+    serve = commands.add_parser(
+        "serve", help="run a web page for making sheet music, behind a password",
+        description="Run a web page where you can paste a link or upload a recording and get sheet music. "
+                    "Set a password in the V2S_WEB_PASSWORD environment variable first.",
+    )
+    serve.add_argument("--host", default="127.0.0.1",
+                       help="address to listen on (default: %(default)s, this computer only; "
+                            "0.0.0.0 for a server or a container)")
+    serve.add_argument("--port", type=int, default=8000, help="default: %(default)s")
+    serve.add_argument("--workdir", type=Path, default=Path("output/web"), help="where jobs are kept (default: %(default)s)")
+    serve.add_argument("--max-budget", type=float, default=3.0, metavar="DOLLARS",
+                       help="most one agent job may spend, whatever the page asks (default: %(default)s)")
+    serve.add_argument("--monthly-limit", type=float, metavar="DOLLARS",
+                       help=f"most the agent may spend in a calendar month (default: {spending.LIMIT_VARIABLE})")
+
+    check = commands.add_parser("check", help="see what is installed and what is missing")
+    check.add_argument("--offline", action="store_true", help="do not try the Claude API sign-in")
+
     setup = commands.add_parser(
         "setup", help="create or update the Claude agent (make does this by itself when needed)",
         description="Create the agent and its environment in your Claude account, or update them after an upgrade.",
@@ -82,18 +101,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-class _NotSignedIn(Exception):
-    """No Claude API credentials on this computer."""
-
-
 def _client():
-    import anthropic
+    from .agent.make import connect
 
-    client = anthropic.Anthropic()
-    # Without credentials the SDK only fails at the first request, and with an error meant for programmers.
-    if not (client.api_key or client.auth_token or getattr(client, "credentials", None)):
-        raise _NotSignedIn
-    return client
+    return connect()
 
 
 def _wishes(args: argparse.Namespace) -> list[str]:
@@ -118,108 +129,69 @@ def _wishes(args: argparse.Namespace) -> list[str]:
     return wishes + list(args.hint)
 
 
-def _report(job, outcome) -> str:
-    done = job.finished
-    lines = [f"# {job.title}", "", f"Source: {job.info.url if job.info else job.source}", ""]
-    lines += [done["summary"], "", f"**Confidence:** {done['confidence']}", ""]
-    if done["caveats"]:
-        lines += ["## Check these", ""] + [f"- {c}" for c in done["caveats"]] + [""]
-    settings = {k: v for k, v in job.settings.items() if k != "title"}
-    lines += ["## How it was set", "", f"- note model: {job.model}"] + [f"- {k}: {v}" for k, v in settings.items()]
-    lines += ["", f"Agent session: {outcome.trace_url}"]
-    if outcome.cost is not None:
-        lines += [f"Cost: ${outcome.cost:.2f} at list prices"]
-    return "\n".join(lines + [""])
-
-
-def _api_failure(error: Exception) -> int:
-    """Explain a refused Claude API request in terms of what the user can do about it."""
-    import anthropic
-
-    from .agent import provision
-
-    if isinstance(error, _NotSignedIn):
-        print(f"video2sheet: this command uses the Claude API, and nobody is signed in. {SIGN_IN_HINT}", file=sys.stderr)
-        print("`video2sheet quick` transcribes without it.", file=sys.stderr)
-        return 1
-    print(f"video2sheet: the Claude API refused the request: {error}", file=sys.stderr)
-    if isinstance(error, anthropic.NotFoundError):
-        print(f"The agent saved in {provision.config_path()} may have been deleted or belong to another "
-              "account. Run `video2sheet setup --new` to create a new one.", file=sys.stderr)
-    elif isinstance(error, anthropic.PermissionDeniedError):
-        print("This account or key is not allowed to use Claude Managed Agents (a beta feature). "
-              "`video2sheet quick` works without it.", file=sys.stderr)
-    elif isinstance(error, anthropic.AuthenticationError) or not isinstance(error, anthropic.APIError):
-        print(SIGN_IN_HINT, file=sys.stderr)  # no credentials at all, or ones the API rejects
-    return 1
+def _monthly_limit(args: argparse.Namespace) -> float | None:
+    if args.monthly_limit is not None:
+        if args.monthly_limit <= 0:
+            raise ValueError("--monthly-limit must be more than 0.")
+        return args.monthly_limit
+    return spending.limit_from_environment()
 
 
 def _make(args: argparse.Namespace) -> int:
     import anthropic
 
-    from .agent import provision
-    from .agent.job import Job
-    from .agent.prompt import kickoff
-    from .agent.runner import run_session
-    from .pipeline import export
+    from .agent.make import NotSignedIn, explain, make
 
     def log(message: str) -> None:
         print(message, file=sys.stderr)
 
-    if not is_url(args.source) and not Path(args.source).expanduser().is_file():
-        raise AudioError(f"There is no file at {args.source}. Give a video link (https://...) or the path of an audio file.")
     directory = args.output or Path("output") / _folder_name(args.source)
-    job = Job(
-        source=args.source,
-        directory=directory,
-        cookies_from_browser=args.cookies_from_browser,
-        cookies=args.cookies,
-        max_minutes=args.max_minutes,
-    )
     try:
-        client = _client()
-        config = provision.ensure(client, log)
-        directory.mkdir(parents=True, exist_ok=True)
-        outcome = run_session(client, job, config, kickoff(_wishes(args)), args.budget, log)
-    except (_NotSignedIn, anthropic.AnthropicError) as error:
-        return _api_failure(error)
+        made = make(
+            args.source,
+            directory,
+            _wishes(args),
+            args.budget,
+            log,
+            monthly_limit=_monthly_limit(args),
+            cookies_from_browser=args.cookies_from_browser,
+            cookies=args.cookies,
+            max_minutes=args.max_minutes,
+            connect=lambda: _client(),
+        )
+    except (NotSignedIn, spending.LimitReached, anthropic.AnthropicError) as error:
+        print(f"video2sheet: {explain(error)}", file=sys.stderr)
+        return 1
 
+    outcome = made.outcome
     spent = "" if outcome.cost is None else f"${outcome.cost:.2f} at list prices"
-    if job.finished is None:
+    if not made.finished:
         stopped_by_user = outcome.stop_reason == "interrupted"
-        reason = {
-            "budget_reached": f"it reached the ${args.budget:.2f} budget (raise it with --budget)",
-            "retries_exhausted": "the Claude API kept failing",
-            "refusal": "the model declined to continue",
-            "terminated": "the session was terminated",
-            "disconnected": "the connection was lost",
-            "interrupted": "you stopped it",
-        }.get(outcome.stop_reason, "it ended its turn without saving a result")
-        if job.score is None:
+        reason = made.reason
+        if outcome.stop_reason == "budget_reached":
+            reason = f"it reached the ${made.budget:.2f} budget (raise it with --budget)"
+        if not made.files:
             print(f"video2sheet: the agent stopped before writing a score: {reason}.", file=sys.stderr)
             if not stopped_by_user:
                 print(f"See {outcome.trace_url}, or try `video2sheet quick` for a one-pass result.", file=sys.stderr)
             return 130 if stopped_by_user else 1
-        files, _ = export(job.score, directory, job.title, job.subtitle)
         print(f"\nThe agent stopped early: {reason}. Its last draft was saved, unreviewed:")
         for label, name in (("Sheet music", "pdf"), ("MusicXML", "musicxml"), ("MIDI", "midi")):
-            print(f"  {label + ':':12s} {files[name]}")
+            print(f"  {label + ':':12s} {made.files[name]}")
         print(f"  {'Session:':12s} {outcome.trace_url}")
         if spent:
             print(f"  {'Cost:':12s} {spent}")
         return 130 if stopped_by_user else 2
 
-    done = job.finished
-    report = directory / "report.md"
-    report.write_text(_report(job, outcome), encoding="utf-8")
+    job, done = made.job, made.job.finished
     print(f'\n"{job.title}": {job.settings["time_signature"]}, {job.settings["key"]}, '
           f'{job.settings["bpm"]:.0f} bpm, {len(done["pages"])} page(s). Confidence: {done["confidence"]}.')
     print(done["summary"])
     for caveat in done["caveats"]:
         print(f"  ! {caveat}")
-    for label, name in (("Sheet music", "pdf"), ("Web page", "html"), ("MusicXML", "musicxml"), ("MIDI", "midi")):
-        print(f"  {label + ':':12s} {done['files'][name]}")
-    print(f"  {'Report:':12s} {report}")
+    for label, name in (("Sheet music", "pdf"), ("Web page", "html"), ("MusicXML", "musicxml"), ("MIDI", "midi"),
+                        ("Report", "report")):
+        print(f"  {label + ':':12s} {made.files[name]}")
     print(f"  {'Session:':12s} {outcome.trace_url}")
     if spent:
         print(f"  {'Cost:':12s} {spent}")
@@ -231,10 +203,13 @@ def _setup(args: argparse.Namespace) -> int:
 
     from .agent import provision
 
+    from .agent.make import NotSignedIn, explain
+
     try:
         config = provision.ensure(_client(), log=print, fresh=args.new)
-    except (_NotSignedIn, anthropic.AnthropicError) as error:
-        return _api_failure(error)
+    except (NotSignedIn, anthropic.AnthropicError) as error:
+        print(f"video2sheet: {explain(error)}", file=sys.stderr)
+        return 1
     print(f"Agent {config['agent_id']} (version {config['agent_version']}), environment {config['environment_id']}.")
     print(f"Saved in {provision.config_path()}")
     return 0
@@ -273,6 +248,32 @@ def _quick(args: argparse.Namespace) -> int:
     return 0
 
 
+def _serve(args: argparse.Namespace) -> int:
+    from . import web
+
+    server = web.serve(args.host, args.port, args.workdir, monthly_limit=_monthly_limit(args),
+                       max_budget=args.max_budget)
+    host, port = server.server_address[:2]
+    shown = "localhost" if host in ("127.0.0.1", "::1") else host
+    print(f"video2sheet is serving at http://{shown}:{port} (Ctrl+C stops it).", file=sys.stderr)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print("It is reachable from other machines: only the password keeps them out.", file=sys.stderr)
+    # Stop cleanly when a service manager or `docker stop` asks (as the first process in a
+    # container, Python would otherwise ignore the request).
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+    return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    from . import check
+
+    return check.run(online=not args.offline, connect=lambda: _client())
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -282,6 +283,10 @@ def main(argv: list[str] | None = None) -> int:
             return _make(args)
         if args.command == "setup":
             return _setup(args)
+        if args.command == "serve":
+            return _serve(args)
+        if args.command == "check":
+            return _check(args)
     except (AudioError, ValueError, RuntimeError) as error:
         print(f"video2sheet: {error}", file=sys.stderr)
         return 1

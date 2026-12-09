@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+from importlib import resources
 from pathlib import Path
 
 # A4 at Verovio's unit of a tenth of a millimetre.
@@ -41,6 +42,10 @@ def render_svg(musicxml: str | Path, title: str = "", subtitle: str = "", scale:
     import verovio
 
     toolkit = verovio.toolkit()
+    # Verovio keeps its font folder per thread and sets it only in the thread that imported
+    # it; anywhere else (the web page's job thread) it would look in a folder that does not
+    # exist, and the fonts of other threads can go missing too.
+    toolkit.setResourcePath(str(resources.files("verovio") / "data"))
     toolkit.setOptions(
         {
             "pageWidth": _PAGE_WIDTH,

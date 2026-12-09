@@ -201,6 +201,23 @@ def test_hands_are_split_and_melody_can_stand_alone():
     assert all(len(e.pitches) == 1 for e in melody.staves[0])
 
 
+def test_pages_engrave_in_any_thread(tmp_path):
+    """The web page engraves in its job thread; the fonts must be found there and after."""
+    import threading
+
+    from video2sheet import render
+
+    piece = BY_NAME["twinkle"]
+    notes = piece.perform(humanize=0.0, seed=1)
+    xml_path = build_score(notes, true_meter(piece, notes), parse_key(piece.key)).write_musicxml(tmp_path / "s.musicxml")
+    pages = []
+    worker = threading.Thread(target=lambda: pages.append(render.render_svg(xml_path)))
+    worker.start()
+    worker.join()
+    pages.append(render.render_svg(xml_path))
+    assert len(pages) == 2 and all(p and "<svg" in p[0] for p in pages)
+
+
 def test_musicxml_and_midi_are_written(tmp_path):
     piece = BY_NAME["greensleeves"]
     notes = piece.perform()

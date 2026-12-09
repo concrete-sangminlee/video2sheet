@@ -71,14 +71,24 @@ def _budget(dollars: float) -> dict:
     return {"type": "limit", "max_list_cost": {"amount": str(max(1, int(round(dollars * 100)))), "currency": "USD"}}
 
 
-def run_session(client, job: Job, config: dict, first_message: str, budget_dollars: float, log=lambda message: None) -> Outcome:
-    """Drive a session to its end. Returns how it ended; the score itself is in `job`."""
+def run_session(
+    client,
+    job: Job,
+    config: dict,
+    first_message: str,
+    budget_dollars: float,
+    log=lambda message: None,
+    started=lambda session_id: None,
+) -> Outcome:
+    """Drive a session to its end. Returns how it ended; the score itself is in `job`.
+    `started` is told the session's id as soon as it exists."""
     session = client.beta.sessions.create(
         agent={"type": "agent", "id": config["agent_id"], "version": config["agent_version"]},
         environment_id=config["environment_id"],
         title=f"video2sheet: {job.label}"[:120],
         budget=_budget(budget_dollars),
     )
+    started(session.id)
     outcome = Outcome(session_id=session.id, stop_reason="disconnected")
     log(f"Session {session.id} (watch it at {outcome.trace_url})")
 
