@@ -1,0 +1,49 @@
+# video2sheet
+
+Turns a video link or a recording into sheet music. `README.md` is the user's guide;
+`docs/deploy.md` covers the web page online. This file is for working on the code.
+
+## Commands
+
+```bash
+pip install -e ".[dev]"          # add ".[dev,piano]" (after CPU PyTorch) for the piano model
+pytest -q                        # the whole suite, about 30 s
+ruff check .                     # lint (rules and line length 120 in pyproject.toml)
+video2sheet check                # what is installed and set on this machine
+```
+
+The benchmarks are slow and need extra files; see "Develop" in the README.
+`benchmarks/run.py` (synthetic pieces, needs a soundfont) and `benchmarks/real.py`
+(468 recorded performances, MAESTRO MIDI + ASAP beats) are how changes to
+`pulse.py`, `rhythm.py` or `notation.py` are judged: run them before and after, and
+report the numbers in the pull request. `real.py` reports the held-out half by
+default; never tune on it.
+
+## Layout
+
+- `src/video2sheet/`
+  - `audio.py` gets the audio (yt-dlp, ffmpeg); `transcribe.py` (Basic Pitch, ONNX)
+    and `piano.py` (Transkun, optional) find the notes.
+  - `pulse.py` follows the beat; `rhythm.py` ranks readings of it (meter, bar lines);
+    `harmony.py` finds the key; `notation.py` writes the score (music21);
+    `render.py` engraves it (Verovio). `pipeline.py` runs them in order (`quick`).
+  - `agent/`: the Claude agent (`make`) on Claude Managed Agents. `tools.py` is what
+    it can call, `prompt.py` its instructions, `provision.py` creates or updates it,
+    `runner.py` drives a session, `make.py` is the whole job.
+  - `spending.py` is the monthly limit; `web.py` the password-protected page
+    (`serve`); `check.py` the readiness report; `cli.py` the commands.
+- `tests/`: `synth.py` renders test audio; `benchmarks/` is on the test path too
+  (`pieces.py` is shared), see `tests/conftest.py`.
+
+## Conventions
+
+- Messages to the user are plain sentences that say what to do next, not stack
+  traces. Errors a user can cause are `ValueError`, `RuntimeError` or `AudioError`
+  with such a sentence; `cli.main` prints them.
+- The agent is tested against a scripted copy of the API (`tests/test_agent.py`);
+  no test may call the real Claude API or download from YouTube.
+- Never write a password or API key into a file, test or log. The page password is
+  only ever read from `V2S_WEB_PASSWORD`; tests use throwaway values.
+- Verovio keeps its font folder per thread: every toolkit sets it (`render.py`).
+- Keep `README.md` numbers in step with the benchmarks, including where a change made
+  something worse.

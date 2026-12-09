@@ -79,7 +79,7 @@ def test_heavy_attacks_are_stronger_beat_evidence():
     ]
     events = attacks(notes)
     times = np.array([e.time for e in events])
-    beat, downbeat = pulse.evidence(pulse.attack_features(times, [e.pitches for e in events], notes))
+    beat, _downbeat = pulse.evidence(pulse.attack_features(times, [e.pitches for e in events], notes))
     assert beat[0] > beat[1] and beat[2] > beat[3]
     assert pulse.attack_features(times, [e.pitches for e in events], notes).shape == (5, len(pulse.FEATURES))
     assert len(pulse.BEAT_WEIGHTS) == len(pulse.DOWNBEAT_WEIGHTS) == len(pulse.FEATURES) + 1

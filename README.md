@@ -256,8 +256,13 @@ pip install -e ".[dev]"
 pytest
 ```
 
+```bash
+ruff check .
+```
+
 The tests run on Python 3.11, 3.12 and 3.13 without the piano extra, and on every pull
-request (`.github/workflows/tests.yml`).
+request (`.github/workflows/tests.yml`), along with the lint and a build of the Docker
+image.
 
 The benchmark needs a General MIDI soundfont (for example FluidR3_GM.sf2) and
 `pip install --no-deps tinysoundfont`:

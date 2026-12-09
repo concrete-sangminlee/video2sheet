@@ -70,11 +70,12 @@ def main() -> None:
 
     rows = list(csv.DictReader(PAIRS.open(encoding="utf-8")))
     with Pool(args.jobs) as pool:
-        train = pool.map(partial(examples, args.maestro, args.annotations), [r for r in rows if half(r["name"]) == "train"])
-        test = pool.map(partial(examples, args.maestro, args.annotations), [r for r in rows if half(r["name"]) == "test"])
+        read = partial(examples, args.maestro, args.annotations)
+        train = pool.map(read, [r for r in rows if half(r["name"]) == "train"])
+        test = pool.map(read, [r for r in rows if half(r["name"]) == "test"])
 
     def stack(data):
-        return tuple(np.concatenate(part) for part in zip(*data))
+        return tuple(np.concatenate(part) for part in zip(*data, strict=True))
 
     x, on_beat, on_bar = stack(train)
     tx, test_beat, test_bar = stack(test)

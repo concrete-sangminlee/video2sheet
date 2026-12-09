@@ -1,3 +1,4 @@
+import itertools
 from fractions import Fraction as F
 
 import pytest
@@ -122,13 +123,12 @@ def test_bars_are_full():
                 continue  # the second voice is silent in this bar
             expected = score.pickup if (index == 0 and score.pickup) else bar_length
             assert sum(s.end - s.start for s in segments) == expected
-            assert all(a.end == b.start for a, b in zip(segments, segments[1:]))
+            assert all(a.end == b.start for a, b in itertools.pairwise(segments))
 
 
 def test_held_notes_keep_their_length_in_a_second_voice(tmp_path):
     """Bach's prelude: a held bass note, a held middle note and running sixteenths."""
     from run import placement
-
     from video2sheet import render
 
     piece = BY_NAME["bach_prelude_c"]
@@ -209,7 +209,8 @@ def test_pages_engrave_in_any_thread(tmp_path):
 
     piece = BY_NAME["twinkle"]
     notes = piece.perform(humanize=0.0, seed=1)
-    xml_path = build_score(notes, true_meter(piece, notes), parse_key(piece.key)).write_musicxml(tmp_path / "s.musicxml")
+    score = build_score(notes, true_meter(piece, notes), parse_key(piece.key))
+    xml_path = score.write_musicxml(tmp_path / "s.musicxml")
     pages = []
     worker = threading.Thread(target=lambda: pages.append(render.render_svg(xml_path)))
     worker.start()
@@ -235,3 +236,11 @@ def test_bad_options_are_refused():
     with pytest.raises(ValueError):
         build_score(notes, meter, Key(0, "major"), ScoreOptions(min_velocity=127))
     assert notation.arrange(notes, meter, ScoreOptions(transpose=2))[0][0][0].pitches == (62,)
+
+
+def test_notes_json_reads_back(tmp_path):
+    from video2sheet.notes import load_notes, save_notes
+
+    notes = [Note(start=0.5, end=1.25, pitch=60, velocity=80), Note(start=1.0, end=2.0, pitch=64, velocity=70)]
+    save_notes(notes, tmp_path / "notes.json")
+    assert load_notes(tmp_path / "notes.json") == notes

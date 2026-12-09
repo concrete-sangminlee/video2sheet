@@ -175,7 +175,8 @@ def main() -> None:
         print(line(name, groups[name]))
     print(
         f"\n{len(results) - len(good)} failed; "
-        f"{sum(r['seconds'] for r in good) / max(1e-9, sum(r['minutes'] for r in good)):.1f} s of analysis per minute of music"
+        f"{sum(r['seconds'] for r in good) / max(1e-9, sum(r['minutes'] for r in good)):.1f} s of analysis "
+        "per minute of music"
     )
 
 

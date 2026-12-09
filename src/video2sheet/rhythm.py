@@ -21,7 +21,6 @@ from . import pulse
 from .notes import Note
 
 GROUP_WINDOW = 0.035  # notes starting this close together count as one attack
-FIT_SIGMA = 0.035  # seconds of timing error that still counts as on the grid
 
 # time signature -> (beats per bar, quarter notes per beat, beats divide in 3)
 METERS: dict[str, tuple[int, Fraction, bool]] = {
@@ -79,7 +78,7 @@ class Meter:
         """Seconds to beats (fractional index into `beats`)."""
         return np.interp(time, self.beats, np.arange(len(self.beats)))
 
-    def written_as(self, time_signature: str) -> "Meter":
+    def written_as(self, time_signature: str) -> Meter:
         """The same beats and bar lines under another time signature, e.g. 3/4 written as 3/8."""
         if time_signature not in METERS:
             raise ValueError(_unsupported(time_signature))
@@ -203,7 +202,7 @@ def _heaviness(events: list[Attack]) -> np.ndarray:
     typical = float(np.median(gaps)) if len(gaps) else 0.5
     category = np.ones(len(events), dtype=int)
     wide, narrow = float(np.clip(4 * typical, 0.6, 2.5)), 1.6 * typical
-    for i, e in enumerate(events):
+    for i, _e in enumerate(events):
         around = np.abs(times - times[i]) <= wide
         register = float(np.median(np.concatenate([events[j].pitches for j in np.flatnonzero(around)])))
         neighbours = (np.abs(times - times[i]) <= narrow) & (np.arange(len(events)) != i)
@@ -390,7 +389,9 @@ def _readings(notes: list[Note], bpm_hint: float | None, time_signature: str | N
     if bpm_hint:
         # Follow a beat near the tempo given, letting it drift as the music does.
         period = 60.0 / bpm_hint
-        settings = replace(settings, shortest=period * 2**-0.4, longest=period * 2**0.4, usual_tempo=bpm_hint, tempo_pull=3.0)
+        settings = replace(
+            settings, shortest=period * 2**-0.4, longest=period * 2**0.4, usual_tempo=bpm_hint, tempo_pull=3.0
+        )
     bar_lengths = {n for _, n in shapes}
     # 3/4 can come from regrouping a path of two beats to the bar, 6/8 from one of three.
     bar_lengths |= {5 - n for triple, n in shapes if (triple, n) in ((False, 3), (True, 2))}
@@ -466,7 +467,9 @@ def estimate_meters(
         same = any(
             m.time_signature == d.time_signature
             and abs(np.log2(m.bpm / d.bpm)) < 0.06
-            and min((m.beats[m.downbeat] - d.beats[d.downbeat]) % bar, (d.beats[d.downbeat] - m.beats[m.downbeat]) % bar)
+            and min(
+                (m.beats[m.downbeat] - d.beats[d.downbeat]) % bar, (d.beats[d.downbeat] - m.beats[m.downbeat]) % bar
+            )
             < 0.08
             for d in distinct
         )

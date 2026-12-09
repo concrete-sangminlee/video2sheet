@@ -77,7 +77,8 @@ def test_nothing_works_without_the_password(server):
     body, headers = multipart({"link": "https://example.com/x", "kind": "quick"})
     assert call(server, "POST", "/jobs", body, headers)[0] == 303
     assert server.jobs.recent() == []
-    status, _, page = call(server, "POST", "/login", b"password=guess", {"Content-Type": "application/x-www-form-urlencoded"})
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    status, _, page = call(server, "POST", "/login", b"password=guess", form)
     assert status == 401 and b"Wrong password" in page
     assert call(server, "GET", "/", cookie="v2s_session=made-up")[2].count(b'type="password"') == 1
     assert call(server, "GET", "/health")[2] == b"ok"

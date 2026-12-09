@@ -16,7 +16,7 @@ import os
 import secrets
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 LIMIT_VARIABLE = "V2S_MONTHLY_LIMIT"
@@ -33,7 +33,7 @@ def ledger_path() -> Path:
 
 
 def this_month(now: float | None = None) -> str:
-    return datetime.fromtimestamp(now if now is not None else time.time(), timezone.utc).strftime("%Y-%m")
+    return datetime.fromtimestamp(now if now is not None else time.time(), UTC).strftime("%Y-%m")
 
 
 def limit_from_environment() -> float | None:
@@ -110,7 +110,7 @@ def reserve(budget: float, label: str, path: Path | None = None, now: float | No
         {
             "id": entry,
             "month": this_month(stamp),
-            "started": datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds"),
+            "started": datetime.fromtimestamp(stamp, UTC).isoformat(timespec="seconds"),
             "label": label[:120],
             "budget": round(budget, 2),
             "cost": None,

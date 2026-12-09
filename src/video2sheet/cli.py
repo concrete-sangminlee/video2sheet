@@ -30,7 +30,8 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cookies-from-browser", metavar="BROWSER",
                         help="use this browser's sign-in when the video site asks for one (chrome, firefox, ...)")
     parser.add_argument("--cookies", metavar="FILE", help="a cookies.txt file to use for the download")
-    parser.add_argument("--max-minutes", type=float, default=MAX_MINUTES, help="refuse longer videos (default: %(default)s)")
+    parser.add_argument("--max-minutes", type=float, default=MAX_MINUTES,
+                        help="refuse longer videos (default: %(default)s)")
 
 
 def _add_musical_wishes(parser: argparse.ArgumentParser) -> None:
@@ -72,7 +73,8 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--split", type=int, metavar="PITCH",
                        help="MIDI pitch below which notes go to the left hand (60 = middle C)")
     quick.add_argument("--one-voice", action="store_true",
-                       help="never give held notes a second voice on the staff (tidier when the pedal blurs everything)")
+                       help="never give held notes a second voice on the staff "
+                       "(tidier when the pedal blurs everything)")
 
     serve = commands.add_parser(
         "serve", help="run a web page for making sheet music, behind a password",
@@ -83,7 +85,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="address to listen on (default: %(default)s, this computer only; "
                             "0.0.0.0 for a server or a container)")
     serve.add_argument("--port", type=int, default=8000, help="default: %(default)s")
-    serve.add_argument("--workdir", type=Path, default=Path("output/web"), help="where jobs are kept (default: %(default)s)")
+    serve.add_argument("--workdir", type=Path, default=Path("output/web"),
+                       help="where jobs are kept (default: %(default)s)")
     serve.add_argument("--max-budget", type=float, default=3.0, metavar="DOLLARS",
                        help="most one agent job may spend, whatever the page asks (default: %(default)s)")
     serve.add_argument("--monthly-limit", type=float, metavar="DOLLARS",
@@ -116,7 +119,8 @@ def _wishes(args: argparse.Namespace) -> list[str]:
     start, end = parse_time(args.start), parse_time(args.end)
     if start is not None or end is not None:
         wishes.append(
-            f"Transcribe only from {start or 0:g} seconds" + (f" to {end:g} seconds." if end is not None else " to the end.")
+            f"Transcribe only from {start or 0:g} seconds"
+            + (f" to {end:g} seconds." if end is not None else " to the end.")
         )
     if args.key:
         wishes.append(f"The key is {args.key}.")
@@ -202,7 +206,6 @@ def _setup(args: argparse.Namespace) -> int:
     import anthropic
 
     from .agent import provision
-
     from .agent.make import NotSignedIn, explain
 
     try:

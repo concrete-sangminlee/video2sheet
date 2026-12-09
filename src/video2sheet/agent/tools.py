@@ -8,8 +8,8 @@ from fractions import Fraction
 
 from .. import audio as audio_module
 from .. import notation, render
-from ..harmony import estimate_keys, parse_key
-from ..notes import pitch_name, save_notes, summarize_notes, write_midi
+from ..harmony import parse_key
+from ..notes import save_notes, summarize_notes, write_midi
 from ..pipeline import analyze, export
 from ..transcribe import transcribe
 from .job import Job
@@ -58,7 +58,10 @@ TOOLS = [
                     "enum": ["auto", "piano", "general"],
                     "description": "'auto' uses the piano model when it is installed.",
                 },
-                "start": {"type": "number", "description": "Seconds into the recording to start from. Omit for the beginning."},
+                "start": {
+                    "type": "number",
+                    "description": "Seconds into the recording to start from. Omit for the beginning.",
+                },
                 "end": {"type": "number", "description": "Seconds into the recording to stop at. Omit for the end."},
             },
             "additionalProperties": False,
@@ -103,7 +106,9 @@ TOOLS = [
             "properties": {
                 "meter": {
                     "type": "integer",
-                    "description": "Number of the rhythm reading to use, from the latest list. Default 0, the best fit.",
+                    "description": (
+                        "Number of the rhythm reading to use, from the latest list. Default 0, the best fit."
+                    ),
                 },
                 "write_as": {
                     "type": "string",
@@ -115,13 +120,22 @@ TOOLS = [
                         "two, call find_rhythm with the time signature you want."
                     ),
                 },
-                "key": {"type": "string", "description": 'Key signature, such as "G major" or "F# minor". Default: the most likely key.'},
+                "key": {
+                    "type": "string",
+                    "description": 'Key signature, such as "G major" or "F# minor". Default: the most likely key.',
+                },
                 "finest": {
                     "type": "string",
                     "enum": ["8th", "16th", "32nd"],
-                    "description": "Shortest note value to write. Default 16th. Use 8th to simplify a busy score, 32nd for fast runs.",
+                    "description": (
+                        "Shortest note value to write. Default 16th. Use "
+                        "8th to simplify a busy score, 32nd for fast runs."
+                    ),
                 },
-                "triplets": {"type": "boolean", "description": "Allow triplets where the playing calls for them. Default true."},
+                "triplets": {
+                    "type": "boolean",
+                    "description": "Allow triplets where the playing calls for them. Default true.",
+                },
                 "arrangement": {
                     "type": "string",
                     "enum": ["piano", "melody"],
@@ -129,9 +143,15 @@ TOOLS = [
                 },
                 "split_pitch": {
                     "type": "integer",
-                    "description": "MIDI pitch (60 = middle C) below which notes go to the left hand. Omit to let the split follow the music.",
+                    "description": (
+                        "MIDI pitch (60 = middle C) below which notes go to the "
+                        "left hand. Omit to let the split follow the music."
+                    ),
                 },
-                "max_notes_per_hand": {"type": "integer", "description": "Largest chord to write in one hand, 1 to 6. Default 4."},
+                "max_notes_per_hand": {
+                    "type": "integer",
+                    "description": "Largest chord to write in one hand, 1 to 6. Default 4.",
+                },
                 "voices": {
                     "type": "integer",
                     "enum": [1, 2],
@@ -141,10 +161,30 @@ TOOLS = [
                         "cluttered: on recordings with pedal or reverb, ringing notes can pass for held ones."
                     ),
                 },
-                "min_velocity": {"type": "integer", "description": "Leave out notes quieter than this (1 to 127), to thin a cluttered score. Default 0."},
-                "transpose": {"type": "integer", "description": "Semitones to move every note, for example 12 for an octave up. Default 0."},
-                "pickup": {"type": "boolean", "description": "Force the opening to be written as a pickup bar (true) or a full bar (false). Omit to decide from the music."},
-                "title": {"type": "string", "description": "Title to print. Default: the recording's title; shorten it to the piece's name when the video title is cluttered."},
+                "min_velocity": {
+                    "type": "integer",
+                    "description": (
+                        "Leave out notes quieter than this (1 to 127), to thin a cluttered score. Default 0."
+                    ),
+                },
+                "transpose": {
+                    "type": "integer",
+                    "description": "Semitones to move every note, for example 12 for an octave up. Default 0.",
+                },
+                "pickup": {
+                    "type": "boolean",
+                    "description": (
+                        "Force the opening to be written as a pickup bar (true) "
+                        "or a full bar (false). Omit to decide from the music."
+                    ),
+                },
+                "title": {
+                    "type": "string",
+                    "description": (
+                        "Title to print. Default: the recording's title; shorten "
+                        "it to the piece's name when the video title is cluttered."
+                    ),
+                },
             },
             "additionalProperties": False,
         },
@@ -182,9 +222,25 @@ TOOLS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "summary": {"type": "string", "description": "Two or three sentences for the user: what the piece turned out to be and how the score was set."},
-                "confidence": {"type": "string", "enum": ["high", "medium", "low"], "description": "How far a musician can rely on this score as written."},
-                "caveats": {"type": "array", "items": {"type": "string"}, "description": "Specific things that are likely wrong or were left out, one per item. Empty if none."},
+                "summary": {
+                    "type": "string",
+                    "description": (
+                        "Two or three sentences for the user: what the "
+                        "piece turned out to be and how the score was set."
+                    ),
+                },
+                "confidence": {
+                    "type": "string",
+                    "enum": ["high", "medium", "low"],
+                    "description": "How far a musician can rely on this score as written.",
+                },
+                "caveats": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "Specific things that are likely wrong or were left out, one per item. Empty if none."
+                    ),
+                },
             },
             "required": ["summary", "confidence"],
             "additionalProperties": False,
@@ -192,7 +248,9 @@ TOOLS = [
     },
 ]
 
-_VALUES = {Fraction(4): "w", Fraction(2): "h", Fraction(1): "q", Fraction(1, 2): "e", Fraction(1, 4): "s", Fraction(1, 8): "t"}
+_VALUES = {
+    Fraction(4): "w", Fraction(2): "h", Fraction(1): "q", Fraction(1, 2): "e", Fraction(1, 4): "s", Fraction(1, 8): "t",
+}
 
 
 def _length_name(length: Fraction) -> str:
@@ -230,7 +288,7 @@ def describe_bars(score: notation.WrittenScore, first: int, last: int) -> str:
         if not 0 <= index < len(score.bars[0]):
             continue
         parts = []
-        for label, voices in zip(labels, score.voices):
+        for label, voices in zip(labels, score.voices, strict=True):
             written = [
                 " ".join(
                     f"{_pitch_text(score, s.pitches)}:{_length_name(s.end - s.start)}{'~' if s.tie_to_next else ''}"
@@ -250,7 +308,8 @@ def _readings(job: Job) -> str:
     for index, meter in enumerate(job.meters):
         s = meter.summary(first_note)
         lines.append(
-            f"  {index}: {s['time_signature']} at {s['bpm']} beats per minute, first bar line at {s['first_bar_line_s']} s, "
+            f"  {index}: {s['time_signature']} at {s['bpm']} beats per minute, "
+            f"first bar line at {s['first_bar_line_s']} s, "
             f"fit {s['score']} (notes on grid {s.get('on_grid')}, harmony changes at bar lines {s.get('harmony')})"
         )
     return "\n".join(lines)
@@ -342,11 +401,18 @@ def _build_score(job: Job, arguments: dict) -> ToolResult:
     xml = score.write_musicxml(job.directory / "draft.musicxml")
     svgs = render.render_svg(xml, title=title, subtitle=job.subtitle)
     job.score, job.svgs, job.builds = score, svgs, job.builds + 1
-    job.settings = {**arguments, "title": title, "key": key.name, "time_signature": meter.time_signature, "bpm": round(meter.bpm, 1)}
+    job.settings = {
+        **arguments,
+        "title": title,
+        "key": key.name,
+        "time_signature": meter.time_signature,
+        "bpm": round(meter.bpm, 1),
+    }
     first = 0 if score.pickup else 1
     listing = describe_bars(score, first, first + 7)
     text = (
-        f"Build {job.builds} of at most {job.max_builds}: {meter.time_signature}, {key.name}, {meter.bpm:.0f} beats per minute, "
+        f"Build {job.builds} of at most {job.max_builds}: "
+        f"{meter.time_signature}, {key.name}, {meter.bpm:.0f} beats per minute, "
         f"{len(svgs)} page(s).\n{json.dumps(score.stats, indent=1)}\n\nOpening bars:\n{listing}\n\nPage 1 follows."
     )
     return ToolResult(text, images=[render.svg_to_png(svgs[0], PAGE_WIDTH)])

@@ -64,7 +64,9 @@ def analyze(notes: list[Note], time_signature: str | None = None, bpm: float | N
     return Analysis(meters=meters, keys=estimate_keys(notes))
 
 
-def export(score: notation.WrittenScore, directory: Path, title: str, subtitle: str) -> tuple[dict[str, Path], list[Path]]:
+def export(
+    score: notation.WrittenScore, directory: Path, title: str, subtitle: str
+) -> tuple[dict[str, Path], list[Path]]:
     """Write MusicXML, MIDI, PDF, a web page and page images for a score."""
     directory.mkdir(parents=True, exist_ok=True)
     files = {
@@ -78,8 +80,9 @@ def export(score: notation.WrittenScore, directory: Path, title: str, subtitle: 
     return files, pages
 
 
-def run(source: str, directory: Path, choices: Choices = Choices(), log=lambda message: None) -> Result:
+def run(source: str, directory: Path, choices: Choices | None = None, log=lambda message: None) -> Result:
     """Transcribe a video link or audio file into sheet music, without any AI review."""
+    choices = choices if choices is not None else Choices()
     directory.mkdir(parents=True, exist_ok=True)
     log("Getting the audio...")
     audio_path, info = audio_module.get_audio(
