@@ -31,7 +31,10 @@ default; never tune on it.
     it can call, `prompt.py` its instructions, `provision.py` creates or updates it,
     `runner.py` drives a session, `make.py` is the whole job.
   - `spending.py` is the monthly limit; `web.py` the password-protected page
-    (`serve`); `check.py` the readiness report; `cli.py` the commands.
+    (`serve`); `check.py` the readiness report; `cli.py` the commands; `home.py` where
+    state is kept (`VIDEO2SHEET_HOME`, else `~/.video2sheet`).
+- `deploy/`: `home/` runs the page on a computer at home (Docker Compose),
+  `huggingface/` as a Space; `docs/deploy.md` walks through both.
 - `tests/`: `synth.py` renders test audio; `benchmarks/` is on the test path too
   (`pieces.py` is shared), see `tests/conftest.py`.
 

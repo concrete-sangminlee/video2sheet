@@ -22,6 +22,8 @@ from .rhythm import METERS, Meter
 _SLOTS_PER_QUARTER = {"8th": 2, "16th": 4, "32nd": 8}
 _NOTE_VALUES = [Fraction(4), Fraction(2), Fraction(1), Fraction(1, 2), Fraction(1, 4), Fraction(1, 8)]
 _FINEST = Fraction(1, 8)  # a 32nd note, in quarter notes
+VIOLIN_RANGE = (55, 100)  # G3, the open G string, to E7
+_VIOLIN_PROGRAM = 40  # General MIDI
 
 
 @dataclass
@@ -30,7 +32,7 @@ class ScoreOptions:
     composer: str = ""
     finest: str = "16th"  # shortest note value to write: "8th", "16th" or "32nd"
     triplets: bool = True  # allow triplets where the playing calls for them
-    arrangement: str = "piano"  # "piano" (two staves) or "melody" (top line only)
+    arrangement: str = "piano"  # "piano" (two staves), "melody" (top line only) or "violin" (top line, violin range)
     split_pitch: int | None = None  # notes below this MIDI pitch go to the left hand; None = follow the music
     max_notes_per_hand: int = 4
     voices: int = 2  # 2 = give a note that is held under (or over) moving notes its own voice; 1 = never
@@ -70,6 +72,7 @@ class WrittenScore:
     pickup: Fraction  # length of the pickup bar in quarter notes, 0 if none
     stats: dict = field(default_factory=dict)
     second: list[list[list[Segment] | None]] = field(default_factory=list)  # staff -> bar -> lower voice, if any
+    instrument: str = "piano"  # "piano" or "violin": the sound of the score's MIDI file
 
     @property
     def quarter_bpm(self) -> float:
@@ -94,7 +97,10 @@ class WrittenScore:
         seconds_per_quarter = 60.0 / self.quarter_bpm
         midi = pretty_midi.PrettyMIDI(initial_tempo=self.quarter_bpm)
         for index, events in enumerate(self.staves):
-            hand = pretty_midi.Instrument(program=0, name="Right hand" if index == 0 else "Left hand")
+            if self.instrument == "violin":
+                hand = pretty_midi.Instrument(program=_VIOLIN_PROGRAM, name="Violin")
+            else:
+                hand = pretty_midi.Instrument(program=0, name="Right hand" if index == 0 else "Left hand")
             for e in events:
                 for pitch in e.pitches:
                     start = float(e.start - self._origin) * seconds_per_quarter
@@ -531,9 +537,19 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
         if low:
             left.append((start, low))
 
-    if options.arrangement == "melody":
+    if options.arrangement in ("melody", "violin"):
         source = right or left
+        if options.arrangement == "violin":
+            # The violin reaches down to G3, below where the hands are usually split.
+            reach = [
+                (start, [m for m in members if m[1].pitch >= min(threshold, VIOLIN_RANGE[0])])
+                for (start, members), threshold in zip(ordered, thresholds, strict=True)
+            ]
+            source = [(start, members) for start, members in reach if members] or source
         top = [(start, [max(members, key=lambda m: m[1].pitch)]) for start, members in source]
+        if options.arrangement == "violin":
+            top, shift, raised = _into_violin_range(top)
+            stats.update({"octave_shift": shift, "low_notes_raised": raised})
         staves = [_staff_events(top, 1, True, meter)]
     else:
         two = options.voices >= 2
@@ -590,6 +606,37 @@ def _bars(events: list[Event], origin: Fraction, pickup: Fraction, count: int, m
     return out
 
 
+def _into_violin_range(line: list[tuple[Fraction, list]]) -> tuple[list[tuple[Fraction, list]], int, int]:
+    """Move a single line into the violin's range.
+
+    If more than a tenth of the notes do not fit, the whole line moves by the octave that
+    leaves the fewest outside the range (the smaller move on a tie); a few stray notes do not
+    move it. Then any note still below the open G string goes up an octave on its own.
+    Returns the line, the move in semitones, and how many low notes were raised.
+    """
+    low, high = VIOLIN_RANGE
+    pitches = [m[1].pitch for _, members in line for m in members]
+
+    def outside(shift: int) -> int:
+        return sum(not low <= p + shift <= high for p in pitches)
+
+    shift = 0
+    if outside(0) > len(pitches) / 10:
+        shift = min((0, 12, -12, 24), key=outside)  # min keeps the first of equals
+    raised = 0
+    moved = []
+    for start, members in line:
+        placed = []
+        for end, n in members:
+            pitch = n.pitch + shift
+            while pitch < low:
+                pitch += 12
+                raised += 1
+            placed.append((end, Note(n.start, n.end, pitch, n.velocity)))
+        moved.append((start, placed))
+    return moved, shift, raised
+
+
 def _clef_for(events: list[Event], default_treble: bool) -> str:
     pitches = [p for e in events for p in e.pitches]
     if not pitches:
@@ -609,8 +656,8 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
 
     if options.finest not in _SLOTS_PER_QUARTER:
         raise ValueError(f'finest must be one of {sorted(_SLOTS_PER_QUARTER)}, not {options.finest!r}.')
-    if options.arrangement not in ("piano", "melody"):
-        raise ValueError(f'arrangement must be "piano" or "melody", not {options.arrangement!r}.')
+    if options.arrangement not in ("piano", "melody", "violin"):
+        raise ValueError(f'arrangement must be "piano", "melody" or "violin", not {options.arrangement!r}.')
 
     staves, stats = arrange(notes, meter, options)
     bar = meter.beats_per_bar * meter.beat_quarters
@@ -643,11 +690,14 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
     ties = 0
     for staff_index, staff_bars in enumerate(bars):
         part = stream.PartStaff() if len(bars) > 1 else stream.Part()
-        part.partName = "Piano" if len(bars) > 1 else "Melody"
+        part.partName = "Piano" if len(bars) > 1 else ("Violin" if options.arrangement == "violin" else "Melody")
         for index, segments in enumerate(staff_bars):
             measure = stream.Measure(number=index if pickup else index + 1)
             if index == 0:
-                clef_name = _clef_for(staves[staff_index], default_treble=staff_index == 0)
+                clef_name = (
+                    "treble" if options.arrangement == "violin"
+                    else _clef_for(staves[staff_index], default_treble=staff_index == 0)
+                )
                 measure.insert(0, clef.TrebleClef() if clef_name == "treble" else clef.BassClef())
                 measure.insert(0, m21key.KeySignature(key.fifths))
                 measure.insert(0, m21meter.TimeSignature(meter.time_signature))
@@ -715,5 +765,6 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
         }
     )
     return WrittenScore(
-        stream=score, staves=staves, bars=bars, meter=meter, key=key, pickup=pickup, stats=stats, second=second
+        stream=score, staves=staves, bars=bars, meter=meter, key=key, pickup=pickup, stats=stats, second=second,
+        instrument="violin" if options.arrangement == "violin" else "piano",
     )

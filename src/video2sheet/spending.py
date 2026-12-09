@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .home import state_home
+
 LIMIT_VARIABLE = "V2S_MONTHLY_LIMIT"
 SMALLEST_BUDGET = 0.5  # dollars: less than this is not enough for a useful session
 
@@ -28,8 +30,7 @@ class LimitReached(Exception):
 
 
 def ledger_path() -> Path:
-    home = os.environ.get("VIDEO2SHEET_HOME")
-    return (Path(home) if home else Path.home() / ".video2sheet") / "spending.json"
+    return state_home() / "spending.json"
 
 
 def this_month(now: float | None = None) -> str:

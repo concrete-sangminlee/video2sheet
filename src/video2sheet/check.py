@@ -30,6 +30,15 @@ def _downloader() -> Finding:
     return Finding("yt-dlp", True, f"version {__version__} (update it when downloads start failing)", "video links")
 
 
+def _javascript() -> Finding:
+    from .audio import javascript_runtimes
+
+    for name, found in javascript_runtimes().items():
+        return Finding("JavaScript runtime", True, f"{name}: {found} (YouTube downloads need one)", "video links")
+    return Finding("JavaScript runtime", False, "not found: YouTube downloads need one; pip install -e . again, "
+                   "or install Deno from https://deno.com", "video links")
+
+
 def _general_model() -> Finding:
     from .transcribe import MODEL_PATH
 
@@ -108,6 +117,7 @@ def run(online: bool = True, connect: Callable[[], object] | None = None, out=No
         _piano_model(),
         _ffmpeg(),
         _downloader(),
+        _javascript(),
         _sign_in(online, connect or default_connect),
         _agent(),
         _spending(),

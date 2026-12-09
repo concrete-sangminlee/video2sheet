@@ -34,7 +34,7 @@ dependencies = [
     "scipy>=1.11",
     "soundfile>=0.12",
     "verovio>=4.3",
-    "yt-dlp[default]>=2025.1.1",
+    "yt-dlp[default,deno]>=2026.1.29",  # deno: YouTube pages need a JavaScript runtime
 ]
 
 [project.optional-dependencies]

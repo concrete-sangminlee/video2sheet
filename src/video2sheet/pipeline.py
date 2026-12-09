@@ -27,7 +27,7 @@ class Choices:
     bpm: float | None = None
     finest: str = "16th"
     triplets: bool = True
-    arrangement: str = "piano"
+    arrangement: str = "piano"  # "piano", "melody" or "violin"
     split_pitch: int | None = None
     voices: int = 2
     cookies_from_browser: str | None = None
@@ -80,6 +80,14 @@ def export(
     return files, pages
 
 
+def model_for(choices: Choices) -> str:
+    """The note model to use: a violin part is usually heard among other instruments, which
+    the piano model would hear as piano, so "auto" means the general model there."""
+    if choices.model == "auto" and choices.arrangement == "violin":
+        return "general"
+    return choices.model
+
+
 def run(source: str, directory: Path, choices: Choices | None = None, log=lambda message: None) -> Result:
     """Transcribe a video link or audio file into sheet music, without any AI review."""
     choices = choices if choices is not None else Choices()
@@ -90,7 +98,7 @@ def run(source: str, directory: Path, choices: Choices | None = None, log=lambda
     )
     title = choices.title or info.title
     log(f'Listening to "{title}" ({info.duration / 60:.1f} min)...')
-    notes, model = transcribe(audio_path, choices.model, start=choices.start, end=choices.end)
+    notes, model = transcribe(audio_path, model_for(choices), start=choices.start, end=choices.end)
     if len(notes) < 8:
         raise audio_module.AudioError(
             "Almost no notes were found in this audio. It may be silent, speech, or percussion only."

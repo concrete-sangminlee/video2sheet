@@ -1,0 +1,24 @@
+# The page on a computer at home, for phones anywhere (docs/deploy.md, "A computer at home").
+#
+#   cp .env.example .env        # fill it in, then: chmod 600 .env
+#   docker compose up -d --build
+#
+# It comes back by itself after the computer or Docker restarts. It answers only on this
+# computer (127.0.0.1:8000); Tailscale Funnel or a Cloudflare tunnel carries it to phones.
+# When YouTube links stop working, fetch the newest downloader:
+#
+#   docker compose build --build-arg DOWNLOADER=$(date +%F) && docker compose up -d
+name: video2sheet
+services:
+  video2sheet:
+    build: ../..
+    image: video2sheet
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file: .env
+    volumes:
+      - data:/data  # scores, sign-ins, the monthly spending record
+
+volumes:
+  data:

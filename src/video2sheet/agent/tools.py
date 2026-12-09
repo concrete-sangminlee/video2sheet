@@ -138,8 +138,11 @@ TOOLS = [
                 },
                 "arrangement": {
                     "type": "string",
-                    "enum": ["piano", "melody"],
-                    "description": "'piano' writes two staves; 'melody' writes only the top line on one staff.",
+                    "enum": ["piano", "melody", "violin"],
+                    "description": (
+                        "'piano' writes two staves; 'melody' writes only the top line on one staff; 'violin' "
+                        "writes the top line on one treble staff, moved into the violin's range (G3 up)."
+                    ),
                 },
                 "split_pitch": {
                     "type": "integer",

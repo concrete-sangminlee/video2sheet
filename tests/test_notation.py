@@ -201,6 +201,50 @@ def test_hands_are_split_and_melody_can_stand_alone():
     assert all(len(e.pitches) == 1 for e in melody.staves[0])
 
 
+def test_a_violin_part_is_one_treble_staff_in_the_violins_range(tmp_path):
+    import pretty_midi
+
+    piece = BY_NAME["twinkle"]
+    notes = piece.perform()
+    meter = true_meter(piece, notes)
+    score = build_score(notes, meter, parse_key(piece.key), ScoreOptions(arrangement="violin"))
+    melody = build_score(notes, meter, parse_key(piece.key), ScoreOptions(arrangement="melody"))
+    assert len(score.staves) == 1 and all(len(e.pitches) == 1 for e in score.staves[0])
+    assert [e.pitches for e in score.staves[0]] == [e.pitches for e in melody.staves[0]]  # already in range
+    assert score.stats["octave_shift"] == 0 and score.stats["low_notes_raised"] == 0
+    xml = score.write_musicxml(tmp_path / "violin.musicxml").read_text()
+    assert "<sign>G</sign>" in xml and "<sign>F</sign>" not in xml and "Violin" in xml
+    midi = pretty_midi.PrettyMIDI(str(score.write_midi(tmp_path / "violin.mid")))
+    assert [(i.program, i.name) for i in midi.instruments] == [(40, "Violin")]
+
+
+def test_a_low_line_is_moved_up_for_the_violin():
+    low, high = notation.VIOLIN_RANGE
+    bass = [Note(0.5 * i, 0.5 * i + 0.4, pitch, 80) for i, pitch in enumerate([36, 40, 43, 48, 43, 40, 38, 36])]
+    meter = constant_meter(bass, 120, "4/4", 0.0)
+    staves, stats = notation.arrange(bass, meter, ScoreOptions(arrangement="violin"))
+    pitches = [p for e in staves[0] for p in e.pitches]
+    assert stats["octave_shift"] == 24 and stats["low_notes_raised"] == 0
+    assert pitches == [60, 64, 67, 72, 67, 64, 62, 60]
+
+    # Notes the violin can play below middle C stay in its part, though a piano's left hand would take them.
+    tune = [Note(0.5 * i, 0.5 * i + 0.4, pitch, 80) for i, pitch in enumerate([67, 64, 60, 57, 55, 59, 62, 67])]
+    staves, stats = notation.arrange(tune, meter, ScoreOptions(arrangement="violin"))
+    assert [p for e in staves[0] for p in e.pitches] == [67, 64, 60, 57, 55, 59, 62, 67]
+    assert stats["octave_shift"] == 0 and stats["low_notes_raised"] == 0
+
+    # One stray low note in a line that fits is raised on its own; the rest stays put.
+    line = [67, 69, 71, 50, 72, 74, 76, 79, 76, 74, 72, 71, 69, 67, 69, 71]
+    tune = [Note(0.5 * i, 0.5 * i + 0.4, pitch, 80) for i, pitch in enumerate(line)]
+    staves, stats = notation.arrange(
+        tune, constant_meter(tune, 120, "4/4", 0.0), ScoreOptions(arrangement="violin", split_pitch=40)
+    )
+    pitches = [p for e in staves[0] for p in e.pitches]
+    assert stats["octave_shift"] == 0 and stats["low_notes_raised"] == 1
+    assert pitches == [62 if p == 50 else p for p in line]
+    assert all(low <= p <= high for p in pitches)
+
+
 def test_pages_engrave_in_any_thread(tmp_path):
     """The web page engraves in its job thread; the fonts must be found there and after."""
     import threading

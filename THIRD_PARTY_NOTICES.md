@@ -15,6 +15,7 @@ folder. `src/video2sheet/transcribe.py` reimplements Basic Pitch's note decoding
 | [Verovio](https://www.verovio.org) | drawing the score | LGPL-3.0 |
 | [music21](https://github.com/cuthbertLab/music21) | writing MusicXML | BSD-3-Clause |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | downloading audio | Unlicense |
+| [yt-dlp-ejs](https://github.com/yt-dlp/ejs) and [Deno](https://deno.com) | reading YouTube's pages for yt-dlp | Unlicense; MIT |
 | [librosa](https://librosa.org) | audio loading | ISC |
 | [ONNX Runtime](https://onnxruntime.ai) | running the Basic Pitch model | MIT |
 | [pretty_midi](https://github.com/craffel/pretty-midi) | MIDI files | MIT |

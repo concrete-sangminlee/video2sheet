@@ -7,7 +7,9 @@ password, which is read from an environment variable and never written anywhere.
 Safety:
 - the password is compared in constant time; five wrong tries from one address lock
   that address out for 15 minutes, and 30 wrong tries in an hour lock everyone out;
-- a sign-in lasts 12 hours, in a cookie scripts cannot read and other sites cannot send;
+- a sign-in lasts 12 hours, or 30 days on a device you ask it to remember, in a cookie
+  scripts cannot read and other sites cannot send; it is signed with a key made from the
+  password, so changing the password signs everyone out;
 - one job runs at a time, and a few more may wait;
 - `make` jobs keep to their budget and to the monthly limit (spending.py);
 - only the files a job made can be downloaded.
@@ -17,10 +19,12 @@ from __future__ import annotations
 
 import email.parser
 import email.policy
+import functools
 import hashlib
 import hmac
 import html
 import ipaddress
+import json
 import mimetypes
 import os
 import queue
@@ -39,6 +43,7 @@ from pathlib import Path
 PASSWORD_VARIABLE = "V2S_WEB_PASSWORD"
 MIN_PASSWORD_LENGTH = 8
 SESSION_SECONDS = 12 * 3600
+REMEMBER_SECONDS = 30 * 24 * 3600  # "keep me signed in on this device"
 LOCK_AFTER = 5  # wrong passwords from one address
 LOCK_SECONDS = 15 * 60
 OVERALL_LIMIT = 30  # wrong passwords from anywhere in an hour
@@ -47,6 +52,11 @@ MAX_WAITING = 3
 COOKIE = "v2s_session"
 AUDIO_SUFFIXES = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".opus", ".aac", ".mp4", ".webm", ".mkv", ".mov"}
 TIME_SIGNATURES = ("2/4", "3/4", "4/4", "6/8", "9/8", "12/8", "2/2", "3/8")
+INSTRUMENTS = {  # what the score is written for -> label, in the order shown
+    "violin": "Violin (one staff)",
+    "piano": "Piano (two staves)",
+    "melody": "Just the melody (one staff, any instrument)",
+}
 DOWNLOADS = {  # file key -> label, in the order shown
     "pdf": "Sheet music (PDF)",
     "musicxml": "MusicXML (open in MuseScore, Sibelius, Dorico, Finale)",
@@ -58,15 +68,61 @@ DOWNLOADS = {  # file key -> label, in the order shown
 
 
 class Gate:
-    """The password, the sign-ins it has given out, and the wrong tries."""
+    """The password, the sign-ins it has given out, and the wrong tries.
 
-    def __init__(self, password: str, clock=time.monotonic):
+    A sign-in is a token signed with a key made from the password and a random secret. It
+    stays good when the page restarts and stops working when the password changes. Given a
+    state folder, the secret and the sign-outs are kept there; otherwise in memory.
+    """
+
+    def __init__(self, password: str, clock=time.time, state: Path | None = None):
         self._digest = hashlib.sha256(password.encode("utf-8")).digest()
-        self._sessions: dict[str, float] = {}
+        self._state = state
+        self._key = hmac.new(self._secret(), password.encode("utf-8"), hashlib.sha256).digest()
+        self._signed_out: dict[str, float] = self._load_signed_out()
         self._failures: dict[str, list[float]] = {}
         self._all_failures: list[float] = []
         self._lock = threading.Lock()
         self._clock = clock
+
+    # -- what is kept between restarts
+
+    def _secret(self) -> bytes:
+        if self._state is None:
+            return secrets.token_bytes(32)
+        path = self._state / "web-secret"
+        try:
+            secret = bytes.fromhex(path.read_text().strip())
+            if len(secret) == 32:
+                return secret
+        except (OSError, ValueError):
+            pass
+        self._state.mkdir(parents=True, exist_ok=True)
+        secret = secrets.token_bytes(32)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w") as file:
+            file.write(secret.hex())
+        return secret
+
+    def _load_signed_out(self) -> dict[str, float]:
+        if self._state is None:
+            return {}
+        try:
+            loaded = json.loads((self._state / "web-signed-out.json").read_text())
+            return {str(k): float(v) for k, v in loaded.items()}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _save_signed_out(self) -> None:
+        if self._state is None:
+            return
+        self._state.mkdir(parents=True, exist_ok=True)
+        path = self._state / "web-signed-out.json"
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self._signed_out))
+        temporary.replace(path)
+
+    # -- the door
 
     def locked(self, client: str) -> int:
         """Seconds until `client` may try again, or 0."""
@@ -81,8 +137,11 @@ class Gate:
                 waits.append(overall[-OVERALL_LIMIT] + 3600 - now)
             return int(max(waits, default=0)) + (1 if waits else 0)
 
-    def sign_in(self, client: str, password: str) -> str | None:
-        """A session token for the right password; None (and one more wrong try) otherwise."""
+    def _signature(self, body: str) -> bytes:
+        return hmac.new(self._key, body.encode(), hashlib.sha256).hexdigest().encode()
+
+    def sign_in(self, client: str, password: str, remember: bool = False) -> str | None:
+        """A sign-in token for the right password; None (and one more wrong try) otherwise."""
         if self.locked(client):
             return None
         right = hmac.compare_digest(hashlib.sha256(password.encode("utf-8")).digest(), self._digest)
@@ -93,21 +152,36 @@ class Gate:
                 self._all_failures.append(now)
                 return None
             self._failures.pop(client, None)
-            token = secrets.token_urlsafe(32)
-            self._sessions = {t: until for t, until in self._sessions.items() if until > now}
-            self._sessions[token] = now + SESSION_SECONDS
-            return token
+        until = int(now + (REMEMBER_SECONDS if remember else SESSION_SECONDS))
+        body = f"{until}.{secrets.token_urlsafe(16)}"
+        return f"{body}.{self._signature(body).decode()}"
+
+    def _read(self, token: str | None) -> tuple[int, str] | None:
+        """(expiry, id) of a token this page signed and that has not run out, else None."""
+        body, _, signature = (token or "").rpartition(".")
+        until, _, nonce = body.partition(".")
+        if not (until.isdigit() and nonce and hmac.compare_digest(signature.encode(), self._signature(body))):
+            return None
+        if int(until) <= self._clock():
+            return None
+        return int(until), nonce
 
     def valid(self, token: str | None) -> bool:
-        if not token:
+        read = self._read(token)
+        if read is None:
             return False
         with self._lock:
-            until = self._sessions.get(token)
-            return until is not None and until > self._clock()
+            return read[1] not in self._signed_out
 
     def sign_out(self, token: str | None) -> None:
+        read = self._read(token)
+        if read is None:
+            return
         with self._lock:
-            self._sessions.pop(token or "", None)
+            now = self._clock()
+            self._signed_out = {n: until for n, until in self._signed_out.items() if until > now}
+            self._signed_out[read[1]] = float(read[0])
+            self._save_signed_out()
 
 
 @dataclass
@@ -202,7 +276,7 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
             time_signature=options.get("time_signature"),
             bpm=options.get("bpm"),
             key=options.get("key"),
-            arrangement="melody" if options.get("melody") else "piano",
+            arrangement=options.get("arrangement", "piano"),
             start=options.get("start"),
             end=options.get("end"),
         )
@@ -210,8 +284,10 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
         summary = result.summary
         job.files = {k: v for k, v in result.files.items() if k in DOWNLOADS}
         meter = summary["meter"]
-        job.headline = (f'"{summary["title"]}": {summary["score"]["measures"]} bars, {meter["time_signature"]}, '
+        job.label = str(summary["title"])[:100] or job.label
+        job.headline = (f'{summary["score"]["measures"]} bars, {meter["time_signature"]}, '
                         f'{summary["key"]}, {meter["bpm"]:.0f} bpm, {summary["pages"]} page(s).')
+        job.notes.extend(_range_notes(summary["score"]))
         if summary.get("other_meters"):
             other = summary["other_meters"][0]
             job.notes.append(
@@ -220,7 +296,7 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
         job.status = "done"
         return
 
-    from .agent.make import make
+    from .agent.make import ARRANGEMENT_WISHES, make
 
     wishes = []
     if options.get("title"):
@@ -236,14 +312,17 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
         wishes.append(f"The time signature is {options['time_signature']}.")
     if options.get("bpm"):
         wishes.append(f"The tempo is about {options['bpm']:g} beats per minute.")
-    if options.get("melody"):
-        wishes.append("Write only the melody, on one staff.")
+    if options.get("arrangement") in ARRANGEMENT_WISHES:
+        wishes.append(ARRANGEMENT_WISHES[options["arrangement"]])
     if options.get("hint"):
         wishes.append(options["hint"])
     made = make(job.source, job.directory, wishes, options["budget"], log, monthly_limit=monthly_limit)
     job.files = {k: v for k, v in made.files.items() if k in DOWNLOADS}
     cost = made.outcome.cost if made.outcome else None
     spent = f" Cost: ${cost:.2f} at list prices." if cost is not None else ""
+    title = (made.job.settings or {}).get("title") if made.job else None
+    if title:
+        job.label = str(title)[:100]
     if made.finished:
         done = made.job.finished
         job.headline = f"{done['summary']} Confidence: {done['confidence']}.{spent}"
@@ -255,6 +334,21 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
             job.notes.append("Its last draft was saved, unreviewed.")
         job.status = "stopped" if job.files else "failed"
         job.error = "" if job.files else job.headline
+
+
+def _range_notes(stats: dict) -> list[str]:
+    """What was done to fit a violin part into the violin's range."""
+    notes = []
+    shift = stats.get("octave_shift") or 0
+    if shift:
+        octaves = abs(shift) // 12
+        notes.append(f"Moved {'up' if shift > 0 else 'down'} {octaves} octave{'s' if octaves > 1 else ''} "
+                     "to fit the violin.")
+    raised = stats.get("low_notes_raised") or 0
+    if raised:
+        notes.append(f"{raised} note{'s' if raised > 1 else ''} below the open G string "
+                     f"{'were' if raised > 1 else 'was'} raised an octave.")
+    return notes
 
 
 # ----------------------------------------------------------------------------- pages
@@ -277,7 +371,39 @@ max-height:22em;overflow:auto;background:#8881;padding:10px;border-radius:7px}a{
 iframe{width:100%;height:80vh;border:1px solid #9994;border-radius:8px;background:#fff}
 header{display:flex;justify-content:space-between;align-items:baseline}ul{padding-left:1.2em}
 fieldset{border:0;padding:0;margin:0}.choice{font-weight:400;display:flex;gap:.5em;align-items:baseline;margin:.3em 0}
+button.big,a.big{display:block;width:100%;text-align:center;font-size:1.1rem;padding:.85em;margin-top:1.1em;
+border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
+details{margin-top:1.2em}summary{cursor:pointer;color:var(--accent);font-weight:600}
 """
+
+ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" fill="#2a5bd7"/>
+<g fill="#fff">
+<ellipse cx="196" cy="352" rx="52" ry="38" transform="rotate(-22 196 352)"/>
+<ellipse cx="340" cy="316" rx="52" ry="38" transform="rotate(-22 340 316)"/>
+<rect x="231" y="160" width="17" height="190"/>
+<rect x="375" y="124" width="17" height="190"/>
+<polygon points="231,160 392,124 392,170 231,206"/>
+</g></svg>"""
+ICON_SIZES = {"/icon-192.png": 192, "/icon-512.png": 512, "/apple-touch-icon.png": 180}
+MANIFEST = {
+    "name": "video2sheet",
+    "short_name": "Sheet music",
+    "start_url": "/",
+    "display": "browser",  # opens in the browser itself, so sign-in, downloads and Back work as usual
+    "background_color": "#f6f5f1",
+    "theme_color": "#2a5bd7",
+    "icons": [{"src": path, "sizes": f"{size}x{size}", "type": "image/png"}
+              for path, size in ICON_SIZES.items() if path != "/apple-touch-icon.png"],
+}
+
+
+@functools.cache
+def _icon(size: int) -> bytes:
+    import resvg_py
+
+    return bytes(resvg_py.svg_to_bytes(svg_string=ICON_SVG, width=size))
+
 
 
 def _page(title: str, body: str, refresh: int | None = None) -> bytes:
@@ -285,6 +411,8 @@ def _page(title: str, body: str, refresh: int | None = None) -> bytes:
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<meta name=\"theme-color\" content=\"#2a5bd7\"><link rel=\"manifest\" href=\"/manifest.webmanifest\">"
+        "<link rel=\"icon\" href=\"/icon-192.png\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">"
         f"<meta name=\"robots\" content=\"noindex\">{meta}<title>{html.escape(title)} · video2sheet</title>"
         f"<style>{_STYLE}</style></head><body><main>{body}</main></body></html>"
     ).encode()
@@ -297,42 +425,51 @@ def _login_page(message: str = "") -> bytes:
 <div class="card"><form method="post" action="/login">
 {error}<label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
-<button type="submit">Sign in</button></form></div>""")
+<label class="choice"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device
+for 30 days</label>
+<button type="submit" class="big">Sign in</button></form></div>""")
 
 
-def _home_page(jobs: list[WebJob], spending_line: str, message: str = "") -> bytes:
+def _home_page(jobs: list[WebJob], spending_line: str, message: str = "", instrument: str = "piano") -> bytes:
     error = f'<p class="error">{html.escape(message)}</p>' if message else ""
     times = "".join(f'<option value="{t}">{t}</option>' for t in TIME_SIGNATURES)
+    instruments = "".join(
+        f'<option value="{name}"{" selected" if name == instrument else ""}>{html.escape(label)}</option>'
+        for name, label in INSTRUMENTS.items()
+    )
     rows = "".join(
-        f'<li><a href="/jobs/{j.id}">{html.escape(j.label)}</a> — {j.kind}, {j.status}</li>' for j in jobs
+        f'<li><a href="/jobs/{j.id}">{html.escape(j.label)}</a> — {j.status}</li>' for j in jobs
     ) or "<li>None yet.</li>"
     return _page("Make sheet music", f"""
 <header><h1>Make sheet music</h1>
 <form method="post" action="/logout"><button class="plain">Sign out</button></form></header>
 <div class="card"><form method="post" action="/jobs" enctype="multipart/form-data">
 {error}
-<label for="link">Video link</label>
-<input id="link" name="link" type="url" placeholder="https://www.youtube.com/watch?v=...">
+<label for="link">YouTube link</label>
+<input id="link" name="link" type="url" inputmode="url" autocomplete="off"
+placeholder="Paste the link here (https://youtu.be/...)">
 <label for="file">or an audio file</label>
 <input id="file" name="file" type="file" accept="audio/*,video/*">
-<p class="hint">Only transcribe music you have the right to: your own playing, public-domain works, or
-recordings whose owner allows it.</p>
+<label for="instrument">Write it for</label>
+<select id="instrument" name="instrument">{instruments}</select>
+<button type="submit" class="big">Make the score</button>
 
+<details><summary>More options</summary>
 <label>How</label>
 <fieldset>
-<label class="choice"><input type="radio" name="kind" value="quick" checked> Quick: one pass, free</label>
+<label class="choice"><input type="radio" name="kind" value="quick" checked> Quick: one pass, free, a minute or
+two</label>
 <label class="choice"><input type="radio" name="kind" value="make"> With the Claude agent: it checks the pages and
-tries again where they look wrong (uses your Claude API credit)</label>
+tries again where they look wrong (slower; uses your Claude API credit)</label>
 </fieldset>
 <div class="row">
 <div><label for="budget">Most the agent may spend ($)</label>
 <input id="budget" name="budget" type="number" min="0.5" step="0.5" value="1"></div>
 <div><label for="model">Note model</label><select id="model" name="model">
-<option value="auto">Best available</option><option value="piano">Piano</option>
+<option value="auto">Best for the score</option><option value="piano">Piano recordings</option>
 <option value="general">Any instrument</option>
 </select></div></div>
-
-<h2>What you already know (optional)</h2>
+<h2>What you already know</h2>
 <div class="row">
 <div><label for="time_signature">Time signature</label><select id="time_signature" name="time_signature">
 <option value="">Work it out</option>{times}</select></div>
@@ -346,11 +483,12 @@ tries again where they look wrong (uses your Claude API credit)</label>
 <label for="title">Title</label><input id="title" name="title" type="text" placeholder="the video's title">
 <label for="hint">Anything else the agent should know</label>
 <input id="hint" name="hint" type="text" placeholder="e.g. a slow waltz, played with a lot of rubato">
-<label class="choice"><input type="checkbox" name="melody" value="1"> Only the melody, on one staff</label>
-<button type="submit">Make the score</button>
+</details>
+<p class="hint">Only transcribe music you have the right to: your own playing, public-domain works, or
+recordings whose owner allows it.</p>
 </form></div>
 <p class="hint">{html.escape(spending_line)}</p>
-<h2>Recent jobs</h2><ul>{rows}</ul>""")
+<h2>Recent scores</h2><ul>{rows}</ul>""")
 
 
 def _job_page(job: WebJob, ahead: int) -> bytes:
@@ -370,18 +508,21 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
         parts.append(f'<p class="error">{html.escape(job.error)}</p>')
     if job.notes:
         parts.append("<ul>" + "".join(f"<li>{html.escape(n)}</li>" for n in job.notes) + "</ul>")
-    if job.files:
-        links = "".join(
-            f'<li><a href="/jobs/{job.id}/{key}" download>{html.escape(label)}</a></li>'
-            for key, label in DOWNLOADS.items()
-            if key in job.files
-        )
-        parts.append(f"<h2>Download</h2><ul>{links}</ul>")
+    if "pdf" in job.files:
+        parts.append(f'<a class="big" href="/jobs/{job.id}/pdf">Open the sheet music (PDF)</a>')
+    others = "".join(
+        f'<li><a href="/jobs/{job.id}/{key}" download>{html.escape(label)}</a></li>'
+        for key, label in DOWNLOADS.items()
+        if key in job.files and key not in ("pdf", "html")
+    )
+    if others:
+        parts.append(f"<details><summary>Other files</summary><ul>{others}</ul></details>")
     parts.append("</div>")
     if "html" in job.files and not running:
         parts.append(f'<iframe src="/jobs/{job.id}/html" title="The score"></iframe>')
     if job.log:
-        parts.append("<h2>Progress</h2><pre>" + html.escape("\n".join(job.log[-200:])) + "</pre>")
+        progress = html.escape("\n".join(job.log[-200:]))
+        parts.append(f'<details{" open" if running else ""}><summary>Progress</summary><pre>{progress}</pre></details>')
     return _page(job.label, "".join(parts), refresh=3 if running else None)
 
 
@@ -421,6 +562,9 @@ def _form_options(fields: dict[str, str], max_budget: float) -> dict:
     if time_signature and time_signature not in TIME_SIGNATURES:
         raise ValueError("Unknown time signature.")
     budget = _number(fields.get("budget"), 0.5, max_budget, "The budget") or min(1.0, max_budget)
+    arrangement = fields.get("instrument") or "piano"
+    if arrangement not in INSTRUMENTS:
+        raise ValueError("Unknown instrument.")
     return {
         "kind": kind,
         "model": model,
@@ -429,7 +573,7 @@ def _form_options(fields: dict[str, str], max_budget: float) -> dict:
         "key": (fields.get("key") or "").strip()[:40] or None,
         "title": (fields.get("title") or "").strip()[:120] or None,
         "hint": (fields.get("hint") or "").strip()[:500] or None,
-        "melody": bool(fields.get("melody")),
+        "arrangement": arrangement,
         "start": parse_time((fields.get("start") or "").strip() or None),
         "end": parse_time((fields.get("end") or "").strip() or None),
         "budget": budget,
@@ -462,9 +606,11 @@ def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], tu
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, gate: Gate, jobs: Jobs, workdir: Path, max_budget: float):
+    def __init__(self, address, gate: Gate, jobs: Jobs, workdir: Path, max_budget: float,
+                 instrument: str = "piano"):
         super().__init__(address, Handler)
         self.gate, self.jobs, self.workdir, self.max_budget = gate, jobs, workdir, max_budget
+        self.instrument = instrument
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -554,6 +700,9 @@ class Handler(BaseHTTPRequestHandler):
             return f"The agent has spent ${month.spent:.2f} from here in {month.month}. No monthly limit is set."
         return f"The agent has spent ${month.spent:.2f} of the ${limit:.2f} monthly limit in {month.month}."
 
+    def _home(self, message: str = "") -> bytes:
+        return _home_page(self.server.jobs.recent(), self._spending_line(), message, self.server.instrument)
+
     # -- routes
 
     def do_HEAD(self):
@@ -563,12 +712,16 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/health":
             return self._send(HTTPStatus.OK, b"ok", "text/plain; charset=utf-8")
+        if path == "/manifest.webmanifest":  # the home-screen icon: nothing private, so no sign-in
+            return self._send(HTTPStatus.OK, json.dumps(MANIFEST).encode(), "application/manifest+json")
+        if path in ICON_SIZES:
+            return self._send(HTTPStatus.OK, _icon(ICON_SIZES[path]), "image/png")
         if not self._signed_in():
             if path == "/":
                 return self._send(HTTPStatus.OK, _login_page())
             return self._redirect("/")
         if path == "/":
-            return self._send(HTTPStatus.OK, _home_page(self.server.jobs.recent(), self._spending_line()))
+            return self._send(HTTPStatus.OK, self._home())
         match = re.fullmatch(r"/jobs/([0-9a-f]{12})(?:/([a-z_]+))?", path)
         job = self.server.jobs.get(match.group(1)) if match else None
         if job is None:
@@ -584,7 +737,7 @@ class Handler(BaseHTTPRequestHandler):
             content_type = "application/vnd.recordare.musicxml+xml"
         if content_type.startswith("text/"):
             content_type += "; charset=utf-8"
-        disposition = "inline" if key == "html" else "attachment"
+        disposition = "inline" if key in ("html", "pdf") else "attachment"  # the PDF opens in the browser
         return self._send(HTTPStatus.OK, file.read_bytes(), content_type,
                           [("Content-Disposition", f'{disposition}; filename="{file.name}"')])
 
@@ -598,12 +751,14 @@ class Handler(BaseHTTPRequestHandler):
             if wait:
                 return self._send(HTTPStatus.TOO_MANY_REQUESTS,
                                   _login_page(f"Too many wrong passwords. Try again in {wait // 60 + 1} minute(s)."))
-            password = urllib.parse.parse_qs(body.decode("utf-8", errors="replace")).get("password", [""])[0]
-            token = self.server.gate.sign_in(self._client(), password)
+            form = urllib.parse.parse_qs(body.decode("utf-8", errors="replace"))
+            password = form.get("password", [""])[0]
+            remember = form.get("remember", [""])[0] == "1"
+            token = self.server.gate.sign_in(self._client(), password, remember)
             if token is None:
                 time.sleep(1.0)  # slows guessing down further
                 return self._send(HTTPStatus.UNAUTHORIZED, _login_page("Wrong password."))
-            return self._redirect("/", [self._cookie(token, SESSION_SECONDS)])
+            return self._redirect("/", [self._cookie(token, REMEMBER_SECONDS if remember else SESSION_SECONDS)])
         if path == "/logout":
             self.server.gate.sign_out(self._token())
             return self._redirect("/", [self._cookie("", 0)])
@@ -618,8 +773,7 @@ class Handler(BaseHTTPRequestHandler):
             job = self._new_job(body)
             self.server.jobs.add(job)
         except ValueError as error:
-            return self._send(HTTPStatus.BAD_REQUEST,
-                              _home_page(self.server.jobs.recent(), self._spending_line(), str(error)))
+            return self._send(HTTPStatus.BAD_REQUEST, self._home(str(error)))
         return self._redirect(f"/jobs/{job.id}")
 
     def _new_job(self, body: bytes) -> WebJob:
@@ -658,6 +812,7 @@ def serve(
     password: str | None = None,
     monthly_limit: float | None = None,
     max_budget: float = 3.0,
+    instrument: str = "piano",
 ) -> Server:
     """A ready server (call serve_forever() on it)."""
     password = password if password is not None else os.environ.get(PASSWORD_VARIABLE, "")
@@ -666,5 +821,10 @@ def serve(
             f"Set a password of at least {MIN_PASSWORD_LENGTH} characters in the {PASSWORD_VARIABLE} environment "
             "variable first. It is never written down; only someone who knows it can use the page."
         )
+    if instrument not in INSTRUMENTS:
+        raise ValueError(f"The instrument must be one of {', '.join(INSTRUMENTS)}.")
+    from .home import state_home
+
     workdir.mkdir(parents=True, exist_ok=True)
-    return Server((host, port), Gate(password), Jobs(monthly_limit), workdir, max_budget)
+    gate = Gate(password, state=state_home())
+    return Server((host, port), gate, Jobs(monthly_limit), workdir, max_budget, instrument)
