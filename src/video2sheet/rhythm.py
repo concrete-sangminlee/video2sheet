@@ -1,23 +1,25 @@
 """Find the beat, the meter and the bar lines of a performance from its notes.
 
-A beat tracker alone often locks onto the wrong pulse (twice or 1.5x the real
-tempo). So several tempos are tracked, and each complete hypothesis - tempo,
-whether beats divide in two or three, beats per bar, which beat is the downbeat -
-is scored by how well the music's heavy moments (long notes, bass notes, chords,
-harmony changes) land on its strong positions.
+The beat is followed through the performance attack by attack, letting the tempo
+drift as a pianist's does (see pulse.py), once for each bar length. Each path is
+then read in every way that makes musical sense - beats dividing in two or three,
+the same pulse at twice or half the speed, the bar starting on another beat, bars
+of three beats regrouped as two and the other way round - and the readings are
+ranked by how well the notes fit them (heavy moments such as long notes, bass notes
+and harmony changes on strong positions; the rhythm repeating bar by bar), with a
+preference for the pulse and bar lines the tracker followed.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import numpy as np
 
+from . import pulse
 from .notes import Note
 
-FPS = 100  # resolution of the onset envelope used for beat tracking
-_HOP = 512
 GROUP_WINDOW = 0.035  # notes starting this close together count as one attack
 FIT_SIGMA = 0.035  # seconds of timing error that still counts as on the grid
 
@@ -130,58 +132,19 @@ def attacks(notes: list[Note]) -> list[Attack]:
     return out
 
 
-def _envelope(events: list[Attack]) -> np.ndarray:
-    length = int((events[-1].time + 2.0) * FPS)
-    env = np.zeros(length)
-    for e in events:
-        env[int(round(e.time * FPS))] += e.salience
-    kernel = np.exp(-0.5 * (np.arange(-6, 7) / 2.0) ** 2)
-    return np.convolve(env, kernel, mode="same")
-
-
-def tempo_candidates(env: np.ndarray, hint: float | None = None, extra: list[float] = ()) -> list[float]:
-    """Plausible beat tempos: autocorrelation peaks and their simple ratios."""
-    centered = env - env.mean()
-    spectrum = np.fft.rfft(centered, 2 * len(centered))
-    acf = np.fft.irfft(spectrum * np.conj(spectrum))[: len(centered)]
-    lo, hi = int(FPS * 60 / 300), min(int(FPS * 60 / 30), len(acf) - 1)
-    window = acf[lo:hi]
-    peaks = [i for i in range(1, len(window) - 1) if window[i] > window[i - 1] and window[i] >= window[i + 1]]
-    peaks.sort(key=lambda i: window[i], reverse=True)
-    base = [60.0 * FPS / (lo + i) for i in peaks[:5]] + list(extra)
-
-    if hint:
-        # Trust the hint, but still try the pulses a beat tracker confuses it with.
-        pool = [hint, hint * 2, hint / 2, hint * 3, hint / 3]
-    else:
-        pool = [b * r for b in base for r in (1, 2, 0.5, 3, 1 / 3, 1.5, 2 / 3)]
-    out: list[float] = []
-    for bpm in pool:
-        if 38 <= bpm <= 230 and not any(abs(np.log2(bpm / o)) < 0.04 for o in out):
-            out.append(float(bpm))
-    return out
-
-
-def track_beats(env: np.ndarray, bpm: float) -> np.ndarray:
-    """Beat times that follow the envelope while staying near `bpm`."""
-    import librosa
-
-    _, frames = librosa.beat.beat_track(
-        onset_envelope=env, sr=FPS * _HOP, hop_length=_HOP, bpm=bpm, tightness=100, trim=False
-    )
-    return np.asarray(frames, dtype=float) / FPS
-
-
-def extend_beats(beats: np.ndarray, start: float, end: float) -> np.ndarray:
-    """Continue the beat grid at its local tempo so it covers [start, end]."""
+def extend_beats(beats: np.ndarray, start: float, end: float) -> tuple[np.ndarray, int]:
+    """Continue the beat grid at its local tempo so it covers [start, end]. Also returns
+    how many beats were added in front."""
     beats = list(beats)
     head = float(np.median(np.diff(beats[:5])))
     tail = float(np.median(np.diff(beats[-5:])))
+    added = 0
     while beats[0] > start - head:
         beats.insert(0, beats[0] - head)
+        added += 1
     while beats[-1] < end + tail:
         beats.append(beats[-1] + tail)
-    return np.asarray(beats)
+    return np.asarray(beats), added
 
 
 def _beat_chroma(notes: list[Note], beats: np.ndarray) -> np.ndarray:
@@ -305,6 +268,28 @@ def _harmony_alignment(change: np.ndarray, per_bar: int, phase: int) -> float:
     return float(change[at_bar].mean() - change[~at_bar].mean())
 
 
+def _rhythm_patterns(times: np.ndarray, beats: np.ndarray) -> np.ndarray:
+    """Where in each beat the attacks fall: one row per beat, 12 places per beat."""
+    patterns = np.zeros((len(beats) - 1, 12))
+    index = np.searchsorted(beats, times, side="right") - 1
+    inside = (index >= 0) & (index < len(beats) - 1)
+    index = index[inside]
+    place = (times[inside] - beats[index]) / np.diff(beats)[index]
+    np.add.at(patterns, (index, np.minimum(11, np.rint(place * 12).astype(int) % 12)), 1.0)
+    return patterns
+
+
+def _repetition(patterns: np.ndarray, lags: tuple[int, ...] = (2, 3, 4)) -> dict[int, float]:
+    """How alike beats are `lag` beats apart (mean cosine similarity), for each lag. Music
+    repeats its rhythm bar by bar, so the bar length tends to be the most alike."""
+    norms = np.linalg.norm(patterns, axis=1, keepdims=True)
+    unit = patterns / np.maximum(norms, 1e-9)
+    return {
+        lag: float(np.mean(np.sum(unit[:-lag] * unit[lag:], axis=1))) if len(unit) > lag else 0.0
+        for lag in lags
+    }
+
+
 def _signature(per_bar: int, triple: bool) -> str:
     if triple:
         return {2: "6/8", 3: "9/8", 4: "12/8"}[per_bar]
@@ -317,23 +302,6 @@ def _tempo_prior(bpm: float) -> float:
 
 def _bar_prior(seconds: float) -> float:
     return -0.5 * (np.log2(seconds / _BAR_CENTER) / _BAR_OCTAVES) ** 2
-
-
-def _snap(beats: np.ndarray, times: np.ndarray, salience: np.ndarray) -> np.ndarray:
-    """Move each tracked beat onto the attack it was tracking, if one is close."""
-    snapped = beats.copy()
-    for k, beat in enumerate(beats):
-        near = np.flatnonzero(np.abs(times - beat) <= 0.045)
-        if len(near):
-            snapped[k] = times[near[np.argmax(salience[near])]]
-    # A snap must not bend the grid: undo any that changes a beat length by more than 12%.
-    period = float(np.median(np.diff(beats)))
-    for k in range(1, len(snapped) - 1):
-        if abs((snapped[k] - snapped[k - 1]) - period) > 0.12 * period and abs(
-            (snapped[k + 1] - snapped[k]) - period
-        ) > 0.12 * period:
-            snapped[k] = beats[k]
-    return snapped
 
 
 def _total(
@@ -353,10 +321,53 @@ def _total(
     )
 
 
-def _readings(
-    notes: list[Note], bpm_hint: float | None, time_signature: str | None, extra_tempos: list[float]
-) -> list[Meter]:
-    """Every (tempo, grid, meter, downbeat) reading considered, unsorted."""
+# How the readings are ranked: how well the notes fit each reading (_total), plus a
+# preference for the pulse the tracker followed (not twice or half as fast) and for the
+# bar lines it chose. Tuned on the training half of benchmarks/real.py together with the
+# synthetic pieces of benchmarks/run.py. When the tempo is given, the tracker's own bar
+# lines help little on real performances and mislead on the synthetic pieces, so the bar
+# lines are then left to how well the notes fit.
+_TRACKED_LEVEL_BONUS = 5.0
+_REGROUPED_BONUS = 2.5  # the tracked bars, regrouped (6/8 read as 3/4 and the other way)
+_PATH_PHASE_BONUS = 2.5
+_REPEAT_WEIGHT = 6.0  # rhythm repeating bar by bar (see _repetition)
+
+
+@dataclass
+class _Level:
+    name: str
+    beats: np.ndarray
+    per_bar: int
+    triple: tuple[bool, ...]  # the ways the beat may divide
+    bar_start: int | None  # index into `beats` of a bar start the tracker chose, if any
+
+
+def _levels(path: pulse.Tracked) -> list[_Level]:
+    """The tracked pulse; the same pulse at twice and half the speed, and half a beat later;
+    and the tracked bars regrouped (two beats of three in place of three beats of two, and
+    the other way round: 6/8 against 3/4, the commonest close call)."""
+    beats, per_bar = path.beats, path.per_bar
+    middle = beats[:-1] + np.diff(beats) / 2
+    either = (False, True)
+    out = [
+        _Level("tracked", beats, per_bar, either, path.first_downbeat),
+        _Level("double", np.sort(np.concatenate([beats, middle])), per_bar, either, None),
+        _Level("half", beats[0::2], per_bar, either, None),
+        _Level("half, shifted", beats[1::2], per_bar, either, None),
+        _Level("off the beat", middle, per_bar, either, None),
+    ]
+    if per_bar in (2, 3):
+        bars = beats[path.first_downbeat :: per_bar]
+        if len(bars) >= 3:
+            parts = 5 - per_bar  # 2 -> 3 beats, 3 -> 2 beats
+            fractions = np.arange(parts) / parts
+            regrouped = (bars[:-1, None] + np.diff(bars)[:, None] * fractions[None, :]).ravel()
+            out.append(_Level("regrouped", np.append(regrouped, bars[-1]), parts, (parts == 2,), 0))
+    return out
+
+
+def _readings(notes: list[Note], bpm_hint: float | None, time_signature: str | None) -> list[Meter]:
+    """Every (pulse, grid, meter, downbeat) reading considered, unsorted."""
     events = attacks(notes)
     if len(events) < 4:
         raise ValueError("Too few notes to find a beat.")
@@ -365,9 +376,7 @@ def _readings(
     if time_signature is not None and time_signature not in METERS:
         raise ValueError(_unsupported(time_signature))
 
-    env = _envelope(events)
     times = np.array([e.time for e in events])
-    salience = np.array([e.salience for e in events])
     category = _heaviness(events)
     start, end = min(n.start for n in notes), max(n.end for n in notes)
 
@@ -377,41 +386,60 @@ def _readings(
     else:
         shapes = [(triple, per_bar) for triple in (False, True) for per_bar in (2, 3, 4)]
 
+    settings = pulse.Settings()
+    if bpm_hint:
+        # Follow a beat near the tempo given, letting it drift as the music does.
+        period = 60.0 / bpm_hint
+        settings = replace(settings, shortest=period * 2**-0.4, longest=period * 2**0.4, usual_tempo=bpm_hint, tempo_pull=3.0)
+    bar_lengths = {n for _, n in shapes}
+    # 3/4 can come from regrouping a path of two beats to the bar, 6/8 from one of three.
+    bar_lengths |= {5 - n for triple, n in shapes if (triple, n) in ((False, 3), (True, 2))}
+    paths = pulse.track(times, [e.pitches for e in events], notes, tuple(sorted(bar_lengths)), settings)
+
+    level_bonus = {"tracked": _TRACKED_LEVEL_BONUS, "regrouped": _REGROUPED_BONUS}
+    if bpm_hint:
+        # The tempo is known, so only where the beat falls is in question: syncopated
+        # music can pull the tracker half a beat off, so both places compete on the notes.
+        level_bonus["off the beat"] = _TRACKED_LEVEL_BONUS
     results: list[Meter] = []
-    for bpm in tempo_candidates(env, bpm_hint, extra_tempos):
-        tracked = track_beats(env, bpm)
-        if len(tracked) < 4:
-            continue
-        # The tracker finds the pulse but can lock onto an off-beat (a steady accompaniment
-        # figure is as regular as the beat), so the grid is also tried shifted by each
-        # subdivision: halves and quarters of a beat, and thirds where beats divide in three.
-        gaps = np.diff(tracked)
-        shifts = [(0.0, None), (1 / 2, None), (1 / 4, False), (3 / 4, False), (1 / 3, True), (2 / 3, True)]
-        for shift, only_triple in shifts:
-            wanted = [(t, n) for t, n in shapes if only_triple is None or t == only_triple]
-            if not wanted:
+    for path in paths:
+        for level in _levels(path):
+            per_bar = level.per_bar
+            wanted = [triple for triple, n in shapes if n == per_bar and triple in level.triple]
+            if not wanted or len(level.beats) < 4:
                 continue
-            grid = _snap(tracked[:-1] + gaps * shift if shift else tracked, times, salience)
-            beats = extend_beats(grid, start, end)
-            actual_bpm = 60.0 / float(np.median(np.diff(grid)))
+            beats, added = extend_beats(level.beats, start, end)
+            bpm = 60.0 / float(np.median(np.diff(level.beats)))
+            if bpm_hint and abs(np.log2(bpm / bpm_hint)) > 0.5:
+                continue
+            path_phase = None if level.bar_start is None else (level.bar_start + added) % per_bar
             change = _harmony_change(_beat_chroma(notes, beats))
-            for triple, per_bar in wanted:
+            repeats = _repetition(_rhythm_patterns(times, beats))
+            repeat = repeats.get(per_bar, 0.0) - float(np.mean(list(repeats.values())))
+            for triple in wanted:
                 signature = time_signature or _signature(per_bar, triple)
                 for phase in range(per_bar):
                     fit, on_grid, starts_bar = _likelihood(times, category, beats, triple, per_bar, phase)
                     harmony = _harmony_alignment(change, per_bar, phase)
+                    score = (
+                        _total(fit, harmony, starts_bar, bpm, per_bar, signature, bpm_hint)
+                        + level_bonus.get(level.name, 0.0)
+                        + _REPEAT_WEIGHT * repeat
+                        + (_PATH_PHASE_BONUS if phase == path_phase and not bpm_hint else 0.0)
+                    )
                     results.append(
                         Meter(
                             beats=beats,
                             time_signature=signature,
                             downbeat=phase,
-                            bpm=actual_bpm,
-                            score=_total(fit, harmony, starts_bar, actual_bpm, per_bar, signature, bpm_hint),
+                            bpm=bpm,
+                            score=score,
                             details={
                                 "fit": round(float(fit), 3),
                                 "harmony": round(harmony, 3),
                                 "on_grid": round(on_grid, 3),
                                 "starts_on_downbeat": starts_bar,
+                                "repeat": round(repeat, 3),
                             },
                         )
                     )
@@ -424,7 +452,6 @@ def estimate_meters(
     notes: list[Note],
     bpm_hint: float | None = None,
     time_signature: str | None = None,
-    extra_tempos: list[float] = (),
     top: int = 5,
 ) -> list[Meter]:
     """Rank readings of the rhythm, best first.
@@ -432,7 +459,7 @@ def estimate_meters(
     `bpm_hint` is the tempo of the beat (the quarter note in x/4, the dotted quarter
     in 6/8). `time_signature` restricts the search to that meter.
     """
-    results = sorted(_readings(notes, bpm_hint, time_signature, extra_tempos), key=lambda m: m.score, reverse=True)
+    results = sorted(_readings(notes, bpm_hint, time_signature), key=lambda m: m.score, reverse=True)
     distinct: list[Meter] = []
     for m in results:
         bar = 60 / m.bpm * m.beats_per_bar

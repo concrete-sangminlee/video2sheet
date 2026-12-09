@@ -22,13 +22,31 @@ There are two ways to run it:
 
 ## What to expect
 
-It works best on **solo piano**. On the built-in test set (nine short public-domain
-pieces, performed with human-like timing and rendered with a piano soundfont):
+It works best on **solo piano**.
+
+**Rhythm in real performances.** Players slow down, push ahead and pause, so the beat
+is followed through the music rather than fitted with one tempo. Measured on 210
+recorded piano performances that were not used to build it (MAESTRO, with beats and
+bar lines annotated by hand in ASAP), from the notes as played:
+
+| | Beats found | Pulse found | Bar lines found |
+| --- | --- | --- | --- |
+| this version | 0.66 | 0.73 | 0.44 |
+| the previous version (one tempo per piece) | 0.53 | 0.63 | 0.28 |
+
+These are F-measures (1.0 is perfect) with 70 ms of leeway. "Pulse" also accepts the
+beat at twice, half, three times or a third of the annotated speed, which still reads.
+Steady music does best (Bach: pulse 0.87); free-tempo Romantic music is hardest. Long,
+expressive pieces usually need their bar lines checked: tell it the time signature and
+tempo, or let the agent in `make` compare readings.
+
+**A built-in test set** of nine short public-domain pieces, performed with human-like
+timing at one steady tempo and rendered with a piano soundfont:
 
 | Note model | Notes found (F1) | Key right | Meter exact | Meter readable | Notes in the right place | Right length |
 | --- | --- | --- | --- | --- | --- | --- |
-| `piano` (optional extra) | 1.00 | 9 / 9 | 6 / 9 | 8 / 9 | 100% (7 pieces) | 98% |
-| `general` (built in) | 0.90 | 9 / 9 | 5 / 9 | 8 / 9 | 92% (6 pieces) | 84% |
+| `piano` (optional extra) | 1.00 | 9 / 9 | 5 / 9 | 7 / 9 | 100% (6 pieces) | 98% |
+| `general` (built in) | 0.90 | 9 / 9 | 3 / 9 | 6 / 9 | 93% (5 pieces) | 87% |
 
 "Readable" means the score is correct but written another way than the original,
 for example 4/4 with eighth notes where the composer wrote 2/4 with sixteenths.
@@ -41,9 +59,10 @@ place and 98% of them the right length.
 
 These are clean recordings of simple pieces. Real videos are harder:
 
-- **The beat is the weak point.** Free tempo, long intros and pieces built on triplets
-  can be barred wrongly. This is what the agent in `make` is for; with `quick`, `--time`
-  and `--bpm` fix most cases, and the command prints its second guess.
+- **The bar is the weak point.** Bars of three are often taken for bars of two or four
+  (and the other way round), and free tempo can shift the bar lines. This is what the
+  agent in `make` is for; with `quick`, `--time` and `--bpm` fix most cases, and the
+  command prints its second guess.
 - **Songs with a band or vocals** come out as a rough piano reduction of everything
   that sounds, not as an arrangement.
 - **Each staff has at most two voices.** A note held while others move keeps its length;
@@ -179,9 +198,12 @@ the page reads well.
 1. **Listen** – a neural network turns the audio into notes (pitch, start, end).
    `piano` is [Transkun](https://github.com/Yujia-Yan/Transkun); `general` is
    Spotify's [Basic Pitch](https://github.com/spotify/basic-pitch), run through ONNX.
-2. **Find the beat** – several tempos are tracked, and every reading (tempo, beats per
-   bar, where bar one starts, beats dividing in two or three) is scored by how well
-   bass notes, long notes and chord changes fall on its strong beats.
+2. **Find the beat** – the beat is followed attack by attack, letting the tempo drift
+   as a player's does. How much each attack sounds like a beat or the start of a bar
+   (bass notes, chords, long notes, changes of harmony) was learned from recorded
+   piano performances. Every reading of that path (beats per bar, where bar one
+   starts, beats dividing in two or three, the pulse at twice or half the speed) is
+   then scored by how well the notes fit it, and the best few are kept.
 3. **Find the key** – from which pitches sound most.
 4. **Write it down** – notes are snapped to the beat grid, split between the hands,
    given a second voice where one is held under another, spelled for the key (F♯ or
@@ -211,6 +233,17 @@ V2S_SOUNDFONT=/path/to/FluidR3_GM.sf2 python benchmarks/run.py --model piano
 
 Add `--given-meter` to tell it each piece's time signature and tempo, which measures
 the notation on its own.
+
+`benchmarks/real.py` measures the beat and bar lines on 468 recorded performances
+(the notes as played, no audio). It needs the MAESTRO v3 MIDI files and the ASAP beat
+annotations, which are downloaded separately; the script's help says where from:
+
+```bash
+python benchmarks/real.py --maestro maestro-v3.0.0 --annotations asap/annotations/beats
+```
+
+It reports on the half of the pieces that was not used to fit the beat evidence
+(`benchmarks/fit_evidence.py`); `--half train` or `--half all` for the others.
 
 ## Credits
 
