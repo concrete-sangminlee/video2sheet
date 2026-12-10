@@ -49,7 +49,7 @@ timing at one steady tempo and rendered with a piano soundfont:
 | Note model | Notes found (F1) | Key right | Meter exact | Meter readable | Notes in the right place | Right length |
 | --- | --- | --- | --- | --- | --- | --- |
 | `piano` (optional extra) | 1.00 | 9 / 9 | 5 / 9 | 7 / 9 | 100% (6 pieces) | 98% |
-| `general` (built in) | 0.90 | 9 / 9 | 3 / 9 | 6 / 9 | 93% (5 pieces) | 87% |
+| `general` (built in) | 0.93 | 9 / 9 | 3 / 9 | 7 / 9 | 93% (5 pieces) | 90% |
 
 "Readable" means the score is correct but written another way than the original,
 for example 4/4 with eighth notes where the composer wrote 2/4 with sixteenths.
@@ -59,6 +59,21 @@ in the right spot of the right bar, and does it have the right note value.
 When it is told the time signature and tempo (`--time`, `--bpm`, or the agent working
 them out), the piano model gets the bars right in all nine pieces, with every note in
 place and 98% of them the right length.
+
+**Violin parts** are measured the same way (`benchmarks/violin.py`): the tunes above and
+three pieces written for the purpose (a held melody over moving arpeggios, a waltz, a tune
+down to the open G string), played on a violin with vibrato, over the piano or alone, and
+written as a violin part with the time signature and tempo given (the middle three
+columns over the pieces whose bar lines then match):
+
+| | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
+| --- | --- | --- | --- | --- | --- |
+| violin with piano | 87% | 93% | 11% | 83% | 8 / 11 |
+| violin alone | 89% | 89% | 4% | 89% | 4 / 11 |
+
+A violin alone gives the beat little to hold on to (no bass, no chords): its bar lines
+usually need `--time` and `--bpm`, and even then the bar lines land in the wrong place
+in 4 of the 11 pieces. With a piano, the piano's bass and chords carry the beat.
 
 These are clean recordings of simple pieces. Real videos are harder:
 
@@ -74,10 +89,10 @@ These are clean recordings of simple pieces. Real videos are harder:
 - **The split between the hands is a guess** based on what fits under each hand.
 - **A violin part** (`--violin`) is the top line of what was heard, on one treble staff,
   moved by whole octaves into the violin's range (from the open G string up); a stray
-  note below it goes up an octave on its own. With an accompaniment, the top line is
-  sometimes the accompaniment's where the violin rests or holds a note. It uses the
-  `general` note model unless you choose another: the piano model hears every
-  instrument as a piano. No bowings or fingerings.
+  note below it goes up an octave on its own. While the violin holds a note, what the
+  accompaniment plays under it is left out; where the violin rests, the accompaniment's
+  top note can still get in. It uses the `general` note model unless you choose another:
+  the piano model hears every instrument as a piano. No bowings or fingerings.
 - No dynamics, pedal marks, fingering or lyrics.
 - Nothing here has been checked against a real YouTube download yet (see below).
 
@@ -285,7 +300,8 @@ V2S_SOUNDFONT=/path/to/FluidR3_GM.sf2 python benchmarks/run.py --model piano
 ```
 
 Add `--given-meter` to tell it each piece's time signature and tempo, which measures
-the notation on its own.
+the notation on its own. `benchmarks/violin.py` (same soundfont; `--solo` for the violin
+alone) measures violin parts.
 
 `benchmarks/real.py` measures the beat and bar lines on 468 recorded performances
 (the notes as played, no audio). It needs the MAESTRO v3 MIDI files and the ASAP beat

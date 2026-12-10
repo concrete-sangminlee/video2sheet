@@ -546,7 +546,9 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
                 for (start, members), threshold in zip(ordered, thresholds, strict=True)
             ]
             source = [(start, members) for start, members in reach if members] or source
-        top = [(start, [max(members, key=lambda m: m[1].pitch)]) for start, members in source]
+            top = _skyline(source, part)
+        else:
+            top = [(start, [max(members, key=lambda m: m[1].pitch)]) for start, members in source]
         if options.arrangement == "violin":
             top, shift, raised = _into_violin_range(top)
             stats.update({"octave_shift": shift, "low_notes_raised": raised})
@@ -604,6 +606,21 @@ def _bars(events: list[Event], origin: Fraction, pickup: Fraction, count: int, m
         else:
             out.append(_cut_bar(spans, meter))
     return out
+
+
+def _skyline(onsets: list[tuple[Fraction, list]], part: Fraction) -> list[tuple[Fraction, list]]:
+    """One line through the onsets: the highest note of each, except where the line's note
+    is still plainly held and everything new is lower (the accompaniment moving under it)."""
+    line: list[tuple[Fraction, list]] = []
+    for start, members in onsets:
+        top = max(members, key=lambda m: m[1].pitch)
+        if line:
+            end, note = line[-1][1][0]
+            now = min(m[1].start for m in members)
+            if top[1].pitch < note.pitch and end - start >= part and note.end - now >= _HOLD_SECONDS:
+                continue
+        line.append((start, [top]))
+    return line
 
 
 def _into_violin_range(line: list[tuple[Fraction, list]]) -> tuple[list[tuple[Fraction, list]], int, int]:

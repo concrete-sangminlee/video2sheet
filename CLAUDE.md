@@ -16,7 +16,8 @@ The benchmarks are slow and need extra files; see "Develop" in the README.
 `benchmarks/run.py` (synthetic pieces, needs a soundfont) and `benchmarks/real.py`
 (468 recorded performances, MAESTRO MIDI + ASAP beats) are how changes to
 `pulse.py`, `rhythm.py` or `notation.py` are judged: run them before and after, and
-report the numbers in the pull request. `real.py` reports the held-out half by
+report the numbers in the pull request. Changes to `transcribe.py` or to violin parts
+are also judged by `benchmarks/violin.py` (with and without `--solo`). `real.py` reports the held-out half by
 default; never tune on it.
 
 ## Layout
