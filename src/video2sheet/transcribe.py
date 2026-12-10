@@ -32,6 +32,7 @@ HOP_SAMPLES = WINDOW_SAMPLES - OVERLAP_SAMPLES
 MIDI_OFFSET = 21  # the model's lowest bin is A0
 N_PITCHES = 88
 ENERGY_TOLERANCE = 11  # frames a note may dip below the threshold before it ends
+_SOUNDING_FRAMES = 3  # an attack is "on a pitch already sounding" if it sounded this many frames before
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class TranscribeOptions:
     frame_threshold: float = 0.3  # higher = shorter notes, fewer faint ones
     min_confidence: float = 0.43  # drop notes whose mean probability is below this
     infer_onsets: bool = False  # also start notes where energy jumps (finds more, invents more)
+    reattack_threshold: float | None = 0.72  # an attack on a pitch already sounding must reach this to split it
     min_note_ms: float = 110.0
     min_pitch: int = 21
     max_pitch: int = 108
@@ -142,6 +144,13 @@ def decode_notes(
     peak_idx = scipy.signal.argrelmax(onsets, axis=0)
     peaks[peak_idx] = onsets[peak_idx]
     onset_t, onset_f = np.where(peaks >= options.onset_threshold)
+    if options.reattack_threshold is not None:
+        # Vibrato and other instruments' attacks stir the onset head in the middle of a held
+        # note; only a clear attack starts the same pitch again.
+        earlier = frames[np.maximum(onset_t - _SOUNDING_FRAMES, 0), onset_f]
+        sounding = (onset_t >= _SOUNDING_FRAMES) & (earlier >= thresh)
+        keep = ~sounding | (peaks[onset_t, onset_f] >= options.reattack_threshold)
+        onset_t, onset_f = onset_t[keep], onset_f[keep]
 
     remaining = frames.copy()
     events: list[tuple[int, int, int, float]] = []

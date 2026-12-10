@@ -154,3 +154,26 @@ def test_the_instrument_is_chosen_on_the_command_line(capsys):
     assert "not allowed with" in capsys.readouterr().err
     assert parser.parse_args(["serve"]).instrument == "piano"
     assert parser.parse_args(["serve", "--instrument", "violin"]).instrument == "violin"
+
+
+def test_a_held_note_is_not_split_by_a_weak_attack():
+    """Vibrato and other instruments stir the onset head mid-note; only a clear attack restarts the pitch."""
+    import numpy as np
+
+    from video2sheet.transcribe import MIDI_OFFSET, N_PITCHES, TranscribeOptions, decode_notes
+
+    def held_note(second_attack: float) -> np.ndarray:
+        frames = np.full((200, N_PITCHES), 0.02)
+        onsets = np.full((200, N_PITCHES), 0.05)
+        frames[10:150, 69 - MIDI_OFFSET] = 0.8
+        onsets[10, 69 - MIDI_OFFSET] = 0.9
+        onsets[80, 69 - MIDI_OFFSET] = second_attack
+        return frames, onsets
+
+    def starts(second_attack, **options):
+        events = decode_notes(*held_note(second_attack), TranscribeOptions(**options))
+        return sorted(start for start, _, pitch, _ in events if pitch == 69)
+
+    assert starts(0.65) == [10]  # a stir in the middle of the note
+    assert starts(0.85) == [10, 80]  # a real second attack on the same pitch
+    assert starts(0.65, reattack_threshold=None) == [10, 80]  # as before the threshold existed

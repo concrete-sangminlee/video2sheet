@@ -245,6 +245,19 @@ def test_a_low_line_is_moved_up_for_the_violin():
     assert all(low <= p <= high for p in pitches)
 
 
+def test_a_violin_part_keeps_its_held_note_over_the_accompaniment():
+    held = Note(0.0, 1.95, 79, 100)  # a whole bar at 120 bpm
+    under = [Note(t, t + 0.45, p, 70) for t, p in ((0.5, 60), (1.0, 64), (1.5, 67))]
+    after = Note(2.0, 2.9, 81, 100)
+    notes = [held, *under, after]
+    meter = constant_meter(notes, 120, "4/4", 0.0)
+    staves, _ = notation.arrange(notes, meter, ScoreOptions(arrangement="violin"))
+    assert [(e.pitches, e.end - e.start) for e in staves[0]][:2] == [((79,), 4), ((81,), 2)]
+    # The melody arrangement still takes the top of every attack in the right hand.
+    staves, _ = notation.arrange(notes, meter, ScoreOptions(arrangement="melody"))
+    assert [e.pitches for e in staves[0]] == [(79,), (67,), (81,)]
+
+
 def test_pages_engrave_in_any_thread(tmp_path):
     """The web page engraves in its job thread; the fonts must be found there and after."""
     import threading

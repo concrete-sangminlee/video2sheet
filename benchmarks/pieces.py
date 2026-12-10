@@ -71,6 +71,10 @@ class Piece:
 
     def perform(self, humanize: float = 0.0, seed: int = 0, lead_in: float = 0.6) -> list[Note]:
         """Real-time notes. `humanize` in 0..1 adds timing, length and loudness variation."""
+        return [note for note, _ in self.perform_parts(humanize, seed, lead_in)]
+
+    def perform_parts(self, humanize: float = 0.0, seed: int = 0, lead_in: float = 0.6) -> list[tuple[Note, int]]:
+        """The same performance as `perform`, each note with the voice it belongs to."""
         rng = random.Random(seed)
         seconds_per_quarter = 60.0 / self.qpm
         top_voice = 0
@@ -85,8 +89,9 @@ class Piece:
                 length *= 0.95
             base = 92 if n.voice == top_voice else 72
             velocity = int(max(30, min(120, base + rng.gauss(0, 8 * humanize))))
-            out.append(Note(start=max(0.0, start), end=start + max(0.06, length), pitch=n.pitch, velocity=velocity))
-        return sorted(out, key=lambda n: (n.start, n.pitch))
+            note = Note(start=max(0.0, start), end=start + max(0.06, length), pitch=n.pitch, velocity=velocity)
+            out.append((note, n.voice))
+        return sorted(out, key=lambda pair: (pair[0].start, pair[0].pitch))
 
 
 def _repeat(pattern: str, times: int) -> str:
@@ -213,3 +218,55 @@ PIECES: list[Piece] = [
 ]
 
 BY_NAME = {p.name: p for p in PIECES}
+
+# For benchmarks/violin.py: the melody (voice 0) is played on a violin, the rest on a piano.
+# The pieces above whose top voice is a tune, and three written for this benchmark in the
+# textures a violin with piano often has: a held melody over moving accompaniment, a waltz
+# whose chords sound under long notes, and a tune that goes down to the open G string.
+VIOLIN_PIECES: list[Piece] = [
+    *(BY_NAME[name] for name in (
+        "twinkle", "ode_to_joy", "minuet_in_g", "greensleeves", "amazing_grace", "fur_elise", "entertainer",
+        "jesu_joy",
+    )),
+    Piece(
+        name="held_over_arpeggios",
+        key="C major",
+        time_signature="4/4",
+        qpm=76,
+        voices=[
+            "E5:4 | D5:2 C5:2 | B4:3 G4:1 | C5:4 | A4:2 B4:1 C5:1 | D5:3 E5:1 | C5:2 B4:2 | C5:4",
+            "C3:1/2 G3:1/2 C4:1/2 E4:1/2 G4:1/2 E4:1/2 C4:1/2 G3:1/2 |"
+            "G2:1/2 D3:1/2 G3:1/2 B3:1/2 D4:1/2 B3:1/2 G3:1/2 D3:1/2 |"
+            "E2:1/2 B2:1/2 E3:1/2 G3:1/2 B3:1/2 G3:1/2 E3:1/2 B2:1/2 |"
+            "C3:1/2 G3:1/2 C4:1/2 E4:1/2 G4:1/2 E4:1/2 C4:1/2 G3:1/2 |"
+            "F2:1/2 C3:1/2 F3:1/2 A3:1/2 C4:1/2 A3:1/2 F3:1/2 C3:1/2 |"
+            "G2:1/2 D3:1/2 G3:1/2 B3:1/2 D4:1/2 B3:1/2 G3:1/2 D3:1/2 |"
+            "A2:1/2 E3:1/2 A3:1/2 C4:1/2 G2:1/2 D3:1/2 G3:1/2 B3:1/2 |"
+            "C3:1/2 G3:1/2 C4:1/2 E4:1/2 G4:2",
+        ],
+    ),
+    Piece(
+        name="waltz_over_chords",
+        key="G major",
+        time_signature="3/4",
+        qpm=132,
+        voices=[
+            "D5:3 | B4:2 G4:1 | A4:3 | F#4:2 A4:1 | G4:2 A4:1 | B4:2 C5:1 | D5:3 | G4:3",
+            "G2:1 G3+B3+D4:1 G3+B3+D4:1 | G2:1 G3+B3+D4:1 G3+B3+D4:1 | D2:1 F#3+A3+C4:1 F#3+A3+C4:1 |"
+            "D2:1 F#3+A3+C4:1 F#3+A3+C4:1 | G2:1 G3+B3+D4:1 G3+B3+D4:1 | C3:1 G3+C4+E4:1 G3+C4+E4:1 |"
+            "D2:1 F#3+A3+C4:1 F#3+A3+C4:1 | G2:1 G3+B3+D4:2",
+        ],
+    ),
+    Piece(
+        name="down_to_open_g",
+        key="D minor",
+        time_signature="4/4",
+        qpm=88,
+        voices=[
+            "D4:1 A3:1 F4:1 D4:1 | G3:2 A3:2 | Bb3:1 A3:1 G3:1 F4:1 | E4:2 A3:2 |"
+            "D4:1 F4:1 A4:1 D5:1 | C5:1 A4:1 F4:1 D4:1 | E4:1 C#4:1 A3:1 B3:1/2 C#4:1/2 | D4:4",
+            "D2+A2:4 | G2+D3:2 F2+C3:2 | G2+D3:4 | A2+E3:4 | D2+A2:4 | F2+C3:4 | A2+E3:4 | D2+A2:4",
+        ],
+    ),
+]
+VIOLIN_BY_NAME = {p.name: p for p in VIOLIN_PIECES}
