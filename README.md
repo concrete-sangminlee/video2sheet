@@ -43,6 +43,15 @@ Steady music does best (Bach: pulse 0.87); free-tempo Romantic music is hardest.
 expressive pieces usually need their bar lines checked: tell it the time signature and
 tempo, or let the agent in `make` compare readings.
 
+A single line (a violin, flute or voice alone) has no bass or chords to go by, so it is
+followed with evidence learned from the top line of the same performances. On the top
+line of those 210:
+
+| | Beats found | Pulse found | Bar lines found |
+| --- | --- | --- | --- |
+| this version | 0.53 | 0.58 | 0.28 |
+| with the piano's evidence | 0.47 | 0.54 | 0.21 |
+
 **A built-in test set** of nine short public-domain pieces, performed with human-like
 timing at one steady tempo and rendered with a piano soundfont:
 
@@ -69,11 +78,13 @@ columns over the pieces whose bar lines then match):
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
 | violin with piano | 87% | 93% | 11% | 83% | 8 / 11 |
-| violin alone | 89% | 89% | 4% | 89% | 4 / 11 |
+| violin alone | 89% | 89% | 5% | 88% | 6 / 11 |
 
-A violin alone gives the beat little to hold on to (no bass, no chords): its bar lines
-usually need `--time` and `--bpm`, and even then the bar lines land in the wrong place
-in 4 of the 11 pieces. With a piano, the piano's bass and chords carry the beat.
+A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
+single-line evidence above. Its bar lines usually still need `--time` and `--bpm`, and
+even then they land in the wrong place in 2 of the 11 pieces (4 of 11, and 4 readable
+unaided, with the piano's evidence). With a piano, the piano's bass and chords carry
+the beat.
 
 These are clean recordings of simple pieces. Real videos are harder:
 
@@ -264,9 +275,10 @@ the page reads well.
 2. **Find the beat** – the beat is followed attack by attack, letting the tempo drift
    as a player's does. How much each attack sounds like a beat or the start of a bar
    (bass notes, chords, long notes, changes of harmony) was learned from recorded
-   piano performances. Every reading of that path (beats per bar, where bar one
-   starts, beats dividing in two or three, the pulse at twice or half the speed) is
-   then scored by how well the notes fit it, and the best few are kept.
+   piano performances, and separately for a single line such as a violin alone.
+   Every reading of that path (beats per bar, where bar one starts, beats dividing in
+   two or three, the pulse at twice or half the speed) is then scored by how well the
+   notes fit it, and the best few are kept.
 3. **Find the key** – from which pitches sound most.
 4. **Write it down** – notes are snapped to the beat grid, split between the hands,
    given a second voice where one is held under another, spelled for the key (F♯ or
@@ -313,6 +325,8 @@ python benchmarks/real.py --maestro maestro-v3.0.0 --annotations asap/annotation
 
 It reports on the half of the pieces that was not used to fit the beat evidence
 (`benchmarks/fit_evidence.py`); `--half train` or `--half all` for the others.
+`--melody` keeps only the top line of each performance, as a violin alone would play
+it; `fit_evidence.py --melody` fits the evidence for a single line on it.
 
 ## Credits
 

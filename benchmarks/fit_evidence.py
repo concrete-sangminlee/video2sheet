@@ -5,7 +5,8 @@
 Uses the training half of the real-performance benchmark (see real.py) only, so the
 test half measures the result fairly. Two logistic regressions are fitted on the
 features of every attack: does it fall on an annotated beat, and does a beat there
-start a bar. Paste the printed weights into pulse.py.
+start a bar. Paste the printed weights into pulse.py. With --melody they are fitted on
+the top line of each performance (see real.top_line), for the MELODY_ weights.
 """
 
 from __future__ import annotations
@@ -18,15 +19,19 @@ from pathlib import Path
 
 import numpy as np
 
-from real import PAIRS, half, load
+from real import PAIRS, half, load, top_line
 from video2sheet import pulse
 from video2sheet.rhythm import attacks
 
 LABEL_WINDOW = 0.035  # an attack this close to an annotated beat is on it
 
 
-def examples(maestro: Path, annotations: Path, row: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def examples(
+    maestro: Path, annotations: Path, melody: bool, row: dict
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     notes, beats, downbeats = load(maestro, annotations, row)
+    if melody:
+        notes = top_line(notes)
     events = attacks(notes)
     times = np.array([e.time for e in events])
     features = pulse.attack_features(times, [e.pitches for e in events], notes)
@@ -66,11 +71,12 @@ def main() -> None:
     parser.add_argument("--maestro", type=Path, required=True)
     parser.add_argument("--annotations", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--melody", action="store_true", help="fit on the top line, for a single line of music")
     args = parser.parse_args()
 
     rows = list(csv.DictReader(PAIRS.open(encoding="utf-8")))
     with Pool(args.jobs) as pool:
-        read = partial(examples, args.maestro, args.annotations)
+        read = partial(examples, args.maestro, args.annotations, args.melody)
         train = pool.map(read, [r for r in rows if half(r["name"]) == "train"])
         test = pool.map(read, [r for r in rows if half(r["name"]) == "test"])
 
@@ -84,8 +90,9 @@ def main() -> None:
     print(f"{len(train)} training pieces, {len(x)} attacks; {len(test)} test pieces")
     print(f"beat: test AUC {auc(beat[0] + tx @ beat[1:], test_beat):.3f}")
     print(f"bar start, among beats: test AUC {auc(bar[0] + tx[test_beat] @ bar[1:], test_bar[test_beat]):.3f}")
-    print("BEAT_WEIGHTS = (" + ", ".join(f"{w:.4f}" for w in beat) + ")")
-    print("DOWNBEAT_WEIGHTS = (" + ", ".join(f"{w:.4f}" for w in bar) + ")")
+    prefix = "MELODY_" if args.melody else ""
+    print(f"{prefix}BEAT_WEIGHTS = (" + ", ".join(f"{w:.4f}" for w in beat) + ")")
+    print(f"{prefix}DOWNBEAT_WEIGHTS = (" + ", ".join(f"{w:.4f}" for w in bar) + ")")
 
 
 if __name__ == "__main__":

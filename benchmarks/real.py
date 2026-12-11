@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import itertools
 import sys
 import time
 from collections import defaultdict
@@ -40,7 +41,7 @@ from pathlib import Path
 import numpy as np
 
 from video2sheet.notes import Note, read_midi
-from video2sheet.rhythm import estimate_meters
+from video2sheet.rhythm import GROUP_WINDOW, estimate_meters
 
 WINDOW = 0.07
 PAIRS = Path(__file__).with_name("real_pairs.csv")
@@ -97,9 +98,24 @@ def load(maestro: Path, annotations: Path, row: dict) -> tuple[list[Note], np.nd
     return notes, beats, downbeats
 
 
+def top_line(notes: list[Note]) -> list[Note]:
+    """The notes a melody instrument would play: the top note of each attack, leaving out
+    those that start under a higher note still sounding, each cut short where the next begins."""
+    line: list[Note] = []
+    for n in sorted(notes, key=lambda n: (n.start, -n.pitch)):
+        under = line and n.pitch < line[-1].pitch and n.start < line[-1].end
+        if under or (line and n.start - line[-1].start <= GROUP_WINDOW):
+            continue
+        line.append(n)
+    return [Note(a.start, min(a.end, b.start), a.pitch, a.velocity) for a, b in itertools.pairwise(line)] + line[-1:]
+
+
 def measure(job: tuple[Path, Path, dict, dict]) -> dict:
     maestro, annotations, row, options = job
+    options = dict(options)
     notes, beats, downbeats = load(maestro, annotations, row)
+    if options.pop("melody", False):
+        notes = top_line(notes)
     started = time.time()
     try:
         meter = estimate_meters(notes, **options)[0]
@@ -136,6 +152,7 @@ def main() -> None:
     parser.add_argument("--every", type=int, default=1, help="take every n-th piece, for a quick run")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--csv", type=Path, help="write one row per piece here")
+    parser.add_argument("--melody", action="store_true", help="keep only the top line, as a violin or flute would play")
     args = parser.parse_args()
 
     rows = [
@@ -143,7 +160,7 @@ def main() -> None:
         for r in csv.DictReader(PAIRS.open(encoding="utf-8"))
         if args.only in r["name"] and args.half in ("all", half(r["name"]))
     ][:: args.every]
-    jobs = [(args.maestro, args.annotations, row, {}) for row in rows]
+    jobs = [(args.maestro, args.annotations, row, {"melody": args.melody}) for row in rows]
     results = []
     with Pool(args.jobs) as pool:
         for result in pool.imap_unordered(measure, jobs):
