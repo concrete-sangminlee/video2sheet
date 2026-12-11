@@ -15,12 +15,14 @@ The best path for each bar length is found by dynamic programming.
 The weights that turn an attack's features into beat evidence were fitted by logistic
 regression on the training half of the real-performance benchmark
 (benchmarks/fit_evidence.py); benchmarks/real.py measures the result on the other half.
+A single line (a violin or a voice alone) has no chords or bass to go by, so it has its
+own weights, fitted the same way on the top line of those performances (--melody).
 """
 
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -41,10 +43,15 @@ FEATURES = (
 # Intercept, then one weight per feature.
 BEAT_WEIGHTS = (-2.2332, 0.8334, 0.1673, 0.9807, 0.3914, 0.5315, -0.2400, 0.1608, 0.0683, 0.7309, 0.2200)
 DOWNBEAT_WEIGHTS = (-2.0690, 0.5654, 0.1182, 0.0570, 0.2121, 0.0647, -0.1419, 0.1476, -0.0994, 1.1820, 0.4090)
+# The same, fitted on the top line alone, for a single line of music (fit_evidence.py --melody).
+MELODY_BEAT_WEIGHTS = (-1.7949, 0.0000, 0.0791, 0.7546, -0.0701, 0.7224, -0.0770, 0.7944, -0.0791, 0.2978, 0.4081)
+MELODY_DOWNBEAT_WEIGHTS = (-1.3597, 0.0000, 0.0889, 0.2013, 0.0163, 0.1751, -0.0149, 0.3787, -0.0889, 0.7448, 0.1408)
+MELODY_BEAT_BONUS = 0.6  # added to Settings.beat_bonus for a single line, whose evidence is weaker
 
 _NEAR = 0.35  # seconds: attacks this close are neighbours
 _REGION = 1.0  # seconds either side that set the local register, loudness and pace
 _HARMONY_SPAN = 0.5  # seconds of sound compared before and after an attack
+_RING = 0.12  # seconds at the end of a note that may be its ringing tail, not its sound
 
 
 @dataclass(frozen=True)
@@ -63,6 +70,7 @@ class Settings:
     between_cap: float = 2.0  # most one stray attack can cost
     restart: float = 6.0  # cost of picking the beat up again after a pause too long to step over
     edge: float = 2.0  # the path starts and ends within this many seconds of the music's ends
+    edge_share: float = 0.25  # or within this share of its length, if less (a short piece is otherwise skipped over)
 
 
 @dataclass(frozen=True)
@@ -152,9 +160,27 @@ def attack_features(times: np.ndarray, pitches: list[list[int]], notes: list[Not
     return features
 
 
-def evidence(features: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def single_line(pitches: list[list[int]], notes: list[Note]) -> bool:
+    """Whether the music is one line, as a violin, flute or voice alone plays it: most attacks
+    are one note, and two notes seldom sound together (leaving out each note's ringing tail).
+    Of 468 piano performances none passes; a transcribed violin alone does."""
+    if not pitches or np.mean([len(p) == 1 for p in pitches]) < 0.8:
+        return False
+    kept = [n for n in notes if n.end - _RING > n.start]
+    if not kept:
+        return True
+    events = sorted([(n.start, 1) for n in kept] + [(n.end - _RING, -1) for n in kept])
+    times = np.array([t for t, _ in events])
+    sounding = np.cumsum([step for _, step in events])[:-1]
+    spans = np.diff(times)
+    heard = spans[sounding >= 1].sum()
+    return bool(heard <= 0 or spans[sounding >= 2].sum() < 0.2 * heard)
+
+
+def evidence(features: np.ndarray, melody: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Log-odds that each attack falls on a beat, and that a beat there starts a bar."""
-    beat, downbeat = np.asarray(BEAT_WEIGHTS), np.asarray(DOWNBEAT_WEIGHTS)
+    beat = np.asarray(MELODY_BEAT_WEIGHTS if melody else BEAT_WEIGHTS)
+    downbeat = np.asarray(MELODY_DOWNBEAT_WEIGHTS if melody else DOWNBEAT_WEIGHTS)
     return beat[0] + features @ beat[1:], downbeat[0] + features @ downbeat[1:]
 
 
@@ -231,7 +257,8 @@ def follow(
     best_so_far = (-np.inf, -1, 0, 0)  # the best state of any earlier attack, to restart from
     best_until = np.full(n, -np.inf)
     best_state = np.zeros((n, 3), dtype=np.int64)
-    startable = times <= times[0] + s.edge
+    edge = min(s.edge, s.edge_share * (times[-1] - times[0]))
+    startable = times <= times[0] + edge
 
     for j in range(n):
         gain = beat_logit[j] + s.beat_bonus + np.where(position == 0, as_downbeat[j], as_other[j])  # by bar position
@@ -275,7 +302,7 @@ def follow(
         best_until[j] = best_so_far[0]
         best_state[j] = best_so_far[1:]
 
-    ends = np.flatnonzero(times >= times[-1] - s.edge)
+    ends = np.flatnonzero(times >= times[-1] - edge)
     last = ends[int(np.argmax(score[ends].reshape(len(ends), -1).max(axis=1)))]
     tempo_index, bar_position = divmod(int(np.argmax(score[last].reshape(-1))), bars)
     total = float(score[last, tempo_index, bar_position])
@@ -307,7 +334,10 @@ def track(
     settings: Settings = Settings(),
 ) -> list[Tracked]:
     """The best path for each bar length, best first."""
-    beat_logit, downbeat_logit = evidence(attack_features(times, pitches, notes))
+    melody = single_line(pitches, notes)
+    beat_logit, downbeat_logit = evidence(attack_features(times, pitches, notes), melody)
+    if melody:
+        settings = replace(settings, beat_bonus=settings.beat_bonus + MELODY_BEAT_BONUS)
     steps = _steps(times, settings)
     found = [follow(times, beat_logit, downbeat_logit, per_bar, settings, steps) for per_bar in bar_lengths]
     return sorted(found, key=lambda t: t.score, reverse=True)

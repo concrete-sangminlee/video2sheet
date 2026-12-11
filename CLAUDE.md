@@ -17,8 +17,9 @@ The benchmarks are slow and need extra files; see "Develop" in the README.
 (468 recorded performances, MAESTRO MIDI + ASAP beats) are how changes to
 `pulse.py`, `rhythm.py` or `notation.py` are judged: run them before and after, and
 report the numbers in the pull request. Changes to `transcribe.py` or to violin parts
-are also judged by `benchmarks/violin.py` (with and without `--solo`). `real.py` reports the held-out half by
-default; never tune on it.
+are also judged by `benchmarks/violin.py` (with and without `--solo`), and changes to how
+a single line is followed (`pulse.single_line`, the `MELODY_` weights) by `real.py
+--melody` too. `real.py` reports the held-out half by default; never tune on it.
 
 ## Layout
 

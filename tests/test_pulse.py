@@ -83,3 +83,31 @@ def test_heavy_attacks_are_stronger_beat_evidence():
     assert beat[0] > beat[1] and beat[2] > beat[3]
     assert pulse.attack_features(times, [e.pitches for e in events], notes).shape == (5, len(pulse.FEATURES))
     assert len(pulse.BEAT_WEIGHTS) == len(pulse.DOWNBEAT_WEIGHTS) == len(pulse.FEATURES) + 1
+
+
+def test_a_single_line_is_told_from_piano_music():
+    beats = 0.5 + 0.5 * np.arange(24)
+    # A violin alone: one note at a time, each ringing a little into the next.
+    line = [Note(t, t + 0.58, 67 + k % 7, 80) for k, t in enumerate(beats)]
+    events = attacks(line)
+    assert pulse.single_line([e.pitches for e in events], line)
+    piano = perform(beats)
+    events = attacks(piano)
+    assert not pulse.single_line([e.pitches for e in events], piano)
+    # Two voices, one holding while the other moves, is not a single line either.
+    held = line + [Note(t, t + 1.9, 55, 70) for t in beats[::4]]
+    events = attacks(held)
+    assert not pulse.single_line([e.pitches for e in events], held)
+
+
+def test_a_short_tune_is_followed_from_end_to_end():
+    # A violin alone, as transcribed: five seconds, a long note and a rest in the middle.
+    # The beat once skipped nearly all of it (two beats, from 2.06 to 3.29 s).
+    played = [(0.63, 0.17, 62), (0.80, 0.20, 63), (1.00, 0.34, 64), (1.15, 2.14, 72), (1.51, 0.37, 64),
+              (2.06, 0.35, 64), (3.29, 0.28, 72), (3.46, 0.16, 74), (3.62, 0.17, 75), (3.80, 0.31, 76),
+              (3.98, 0.28, 72), (4.17, 0.26, 74), (4.34, 0.46, 76), (4.70, 0.34, 71), (4.89, 0.48, 74),
+              (5.26, 1.55, 72)]  # fmt: skip
+    notes = [Note(start, start + length, pitch, 90) for start, length, pitch in played]
+    for path in track(notes):
+        assert path.beats[0] < 1.6 and path.beats[-1] > 4.6
+        assert len(path.beats) >= 6
