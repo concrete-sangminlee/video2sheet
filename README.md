@@ -81,7 +81,7 @@ the Opus audio coding a video site stores:
 | --- | --- | --- | --- | --- | --- |
 | violin with piano | 90% | 94% | 2% | 89% | 8 / 11 |
 | violin alone | 92% | 90% | 4% | 89% | 7 / 11 |
-| violin with piano, in a room | 82% | 85% | 10% | 79% | 8 / 11 |
+| violin with piano, in a room | 82% | 86% | 9% | 79% | 8 / 11 |
 | violin alone, in a room | 84% | 86% | 2% | 79% | 6 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
@@ -106,7 +106,31 @@ that faint attack: with the piano in a room, melody notes heard 75% → 82%, wri
 right place 80% → 85%, stray notes 16% → 10%; alone in a room, in the right place
 81% → 86%, stray notes 5% → 2%; clean with the piano, heard 87% → 90%. One piece got
 worse: with the piano in a room, the beats of Ode to Joy now start a tenth of a second
-off, and no offered placing puts its bar lines right any more.
+off, and no offered placing puts its bar lines right any more. Where the accompaniment's
+chord is attacked a moment before the violin's note and keeps sounding under it, its top
+note is not taken for the violin (with the piano in a room, in the right place 85% → 86%,
+stray notes 10% → 9%; on the real recordings below, stray notes 34% → 32%).
+
+**Real recordings.** `benchmarks/bach10.py` measures the same on ten Bach chorales played
+by a real violinist with a clarinet, a saxophone and a bassoon on the other lines (the
+Bach10 recordings, with each note's start checked by hand), written with only the time
+signature given, as the page does. A note counts if it is heard within 100 ms, or written
+with the right pitch where it is played (its place in the bar turned back into time by the
+beats found, within 150 ms); bar lines count within 150 ms:
+
+| | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Bar lines right (F) | After one tap |
+| --- | --- | --- | --- | --- | --- |
+| violin with three winds | 78% | 83% | 32% | 0.33 | 0.47 |
+| violin alone | 85% | 89% | 8% | 0.27 | 0.36 |
+| with three winds, in a room | 72% | 78% | 31% | 0.32 | 0.44 |
+| alone, in a room | 80% | 82% | 7% | 0.20 | 0.34 |
+
+The notes of a violin alone hold up: nine in ten are written with the right pitch in the
+right place. Under winds that play in the violin's own register and attack with it, a
+third of what is written is theirs, mostly where the note model loses a held violin note
+under them. The bar lines are the weak point: a chorale holds the end of every line (a
+fermata), and the beat drifts away from the bars there; with a piano or a steadier tempo
+they come out much better (above), but rubato does the same on a smaller scale.
 
 A held violin note over the piano is split only by a clear attack, which keeps a third or
 more of the piano's stray notes out (written notes not in the melody 26% → 18% in a room,
@@ -138,6 +162,9 @@ These are simple pieces, rendered rather than recorded. Real videos are harder:
   every instrument as a piano. It also listens for a violin: a pitch
   the line leaves and comes back to is a new note, even while the first one still rings,
   but over an accompaniment only a clear attack splits a held note. No bowings or fingerings.
+- **A note repeated on the same pitch** is often heard as one long note: the note model
+  hardly marks the change of bow, and in a room the echo fills the gap. In the violin
+  benchmark 5 to 9 of 28 such notes are found clean, 0 to 2 in a room.
 - No dynamics, pedal marks, fingering or lyrics.
 - Nothing here has been checked against a real YouTube download yet (see below).
 
@@ -366,6 +393,14 @@ It reports on the half of the pieces that was not used to fit the beat evidence
 (`benchmarks/fit_evidence.py`); `--half train` or `--half all` for the others.
 `--melody` keeps only the top line of each performance, as a violin alone would play
 it; `fit_evidence.py --melody` fits the evidence for a single line on it.
+
+`benchmarks/bach10.py` measures violin parts on real recordings: the Bach10 chorales,
+downloaded separately (its help says where from). Like `real.py` it reports the held-out
+half (the even-numbered pieces) by default; fit on `--half train`:
+
+```bash
+python benchmarks/bach10.py --bach10 Bach10 [--solo] [--room]
+```
 
 ## Credits
 
