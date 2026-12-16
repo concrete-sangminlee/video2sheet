@@ -116,18 +116,19 @@ by a real violinist with a clarinet, a saxophone and a bassoon on the other line
 Bach10 recordings, with each note's start checked by hand), written with only the time
 signature given, as the page does. A note counts if it is heard within 100 ms, or written
 with the right pitch where it is played (its place in the bar turned back into time by the
-beats found, within 150 ms); bar lines count within 150 ms:
+beats found, within 150 ms); bar lines count within 150 ms. The rhythm counts two notes
+in a row, both written right, that stand as many beats apart as in the score:
 
-| | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Bar lines right (F) | After one tap | And two moves from a bar on |
-| --- | --- | --- | --- | --- | --- | --- |
-| violin with three winds | 80% | 84% | 29% | 0.31 | 0.46 | 0.65 |
-| violin alone | 88% | 91% | 8% | 0.23 | 0.33 | 0.53 |
-| with three winds, in a room | 73% | 78% | 28% | 0.32 | 0.44 | 0.59 |
-| alone, in a room | 80% | 83% | 7% | 0.18 | 0.32 | 0.51 |
+| | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Rhythm right | Bar lines right (F) | After one tap | And two moves from a bar on |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| violin with three winds | 80% | 85% | 27% | 68% | 0.31 | 0.46 | 0.65 |
+| violin alone | 88% | 92% | 8% | 74% | 0.23 | 0.33 | 0.53 |
+| with three winds, in a room | 73% | 79% | 26% | 70% | 0.32 | 0.44 | 0.59 |
+| alone, in a room | 80% | 82% | 7% | 78% | 0.18 | 0.32 | 0.51 |
 
 The notes of a violin alone hold up: nine in ten are written with the right pitch in the
 right place. Under winds that play in the violin's own register and attack with it,
-nearly three in ten of the notes written are theirs, mostly where the note model loses a
+more than a quarter of the notes written are theirs, mostly where the note model loses a
 held violin note under them. The bar lines are the weak point: a chorale holds the end of every line (a
 fermata), the held note is counted as if in time, and every bar line after it is out of
 step; with a piano or a steadier tempo they come out much better (above), but rubato does
@@ -182,6 +183,19 @@ figure the same. In the violin benchmark only one piece changed, the waltz with 
 in a room: its stray notes 21% → 15%, but a melody note before a rest is now written on
 through the rest, its echo heard as the note, where before the piano's stray note cut it
 short (right length 91% → 82% for that piece, 83% → 82% over the eleven).
+
+A player's eighths come a little early or late, and one that comes late enough was written
+a sixteenth after the beat: a chorale, which has no sixteenths, was written with dotted
+eighths and sixteenths all through. How often the piece's attacks really sit halfway
+between two eighths, and how far its timing wavers, are now fitted to the attacks
+themselves, and an attack is written halfway only where that is the likelier reading.
+Music that has sixteenths and plays them evenly keeps them: the rendered pieces are
+written as before, Für Elise, the Entertainer and Greensleeves included. On the chorales
+the rhythm is right between 60% → 68% of the notes in a row with the winds (58% → 63% on
+the held-out half) and 68% → 70% in a room, and fewer notes are written out of place
+(right pitch and place 84% → 85% with the winds, 78% → 79% in a room; not the violin's
+29% → 27% and 28% → 26%). A violin alone was mostly written right already: right pitch
+and place 91% → 92%, rhythm 74% (in a room 83% → 82% and 78%, a note or two fewer).
 
 These are simple pieces, rendered rather than recorded. Real videos are harder:
 

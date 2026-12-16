@@ -190,6 +190,30 @@ def test_triplets_are_written_as_triplets():
     assert plain.stats["triplet_beats"] == 0
 
 
+def test_eighths_played_unevenly_are_not_written_as_sixteenths():
+    """A player's eighths come a little early or late; where nothing in the piece sits
+    halfway between two eighths, an attack that wavers past the middle is still an eighth.
+    Sixteenths and dotted rhythms played evenly keep their sixteenths."""
+    eighth = 0.25  # seconds, at 120 quarter notes a minute
+
+    def line(step: float, places: list[float], wavers: list[float]) -> list[Note]:
+        return [Note(1.0 + p * step + w, 1.0 + p * step + w + 0.1, 72 + i % 5, 90)
+                for i, (p, w) in enumerate(zip(places, wavers, strict=True))]
+
+    def starts(notes: list[Note]) -> list[F]:
+        meter = constant_meter(notes, 120, "4/4", 1.0)
+        staves, _ = notation.arrange(notes, meter, ScoreOptions(arrangement="melody"))
+        return [e.start - staves[0][0].start for e in staves[0]]
+
+    late = [0.07, 0.0, -0.03, 0.01, 0.08, -0.01, 0.02, 0.0, -0.075, 0.01, 0.03, 0.0, 0.075, 0.0, -0.02, 0.01] * 2
+    assert starts(line(eighth, list(range(32)), late)) == [F(i, 2) for i in range(32)]
+
+    even = [0.0, 0.01, -0.01, 0.005] * 8
+    assert starts(line(eighth / 2, list(range(32)), even)) == [F(i, 4) for i in range(32)]
+    dotted = [i // 2 * 2 + (1.5 if i % 2 else 0) for i in range(32)]  # a dotted eighth and a sixteenth
+    assert starts(line(eighth, dotted, even)) == [F(int(p * 2), 4) for p in dotted]
+
+
 def test_hands_are_split_and_melody_can_stand_alone():
     piece = BY_NAME["twinkle"]
     notes = piece.perform()
