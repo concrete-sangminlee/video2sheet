@@ -1,11 +1,13 @@
 """Measure the violin part written from a violin playing with a piano.
 
-    V2S_SOUNDFONT=/path/FluidR3_GM.sf2 python benchmarks/violin.py [--solo] [piece ...]
+    V2S_SOUNDFONT=/path/FluidR3_GM.sf2 python benchmarks/violin.py [--solo] [--room] [piece ...]
 
 Each piece's melody is played on a violin, with vibrato, over its accompaniment on a
-piano (`--solo`: the violin alone). The audio is transcribed with the general note model,
-as the page does for a violin part, and written as a violin part with the true time
-signature and tempo, so that only the notes and the choice of line are measured:
+piano (`--solo`: the violin alone). With `--room` the recording is made to sound like one
+from a video: a room's reverb, a little noise, and Opus at 128 kb/s (needs ffmpeg). The
+audio is transcribed with the general note model, as the page does for a violin part, and
+written as a violin part with the true time signature and tempo, so that only the notes
+and the choice of line are measured:
 
   heard   share of the melody's notes the note model found (right pitch, start within 50 ms)
   found   share of the melody's notes written at the right place in the right bar
@@ -26,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from pieces import VIOLIN_BY_NAME, VIOLIN_PIECES, Piece
 from run import LEAD_IN, meter_verdict, written_notes
-from soundfont import render_parts
+from soundfont import like_a_video, render_parts
 from video2sheet import notation
 from video2sheet.harmony import parse_key
 from video2sheet.notes import Note
@@ -66,6 +68,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("pieces", nargs="*", help="piece names (default: all)")
     parser.add_argument("--solo", action="store_true", help="the violin alone, without the piano")
+    parser.add_argument("--room", action="store_true", help="with a room's reverb and a video's audio coding")
     parser.add_argument("--audio-dir", type=Path, default=Path(".video2sheet/benchmark-violin"))
     args = parser.parse_args()
     args.audio_dir.mkdir(parents=True, exist_ok=True)
@@ -79,6 +82,10 @@ def main() -> None:
         if not wav.exists():
             parts = [(melody, VIOLIN, True)] + ([] if args.solo else [(rest, PIANO, False)])
             render_parts(parts, wav)
+        if args.room:
+            clean, wav = wav, wav.with_name(f"{wav.stem}-room.wav")
+            if not wav.exists():
+                like_a_video(clean, wav)
         notes, _ = transcribe(wav, "general", options_for("violin"))
         _, beat_quarters, _ = METERS[piece.time_signature]
         bpm = piece.qpm / float(beat_quarters)
@@ -108,8 +115,9 @@ def main() -> None:
         values = [r[index] for r in rows if r[index] is not None]
         return float(np.mean(values)) if values else float("nan")
 
+    title = ("violin alone" if args.solo else "violin with piano") + (", in a room" if args.room else "")
     print(
-        f"\n{'violin alone' if args.solo else 'violin with piano'}: heard {mean(0):.3f}   found {mean(1):.3f}   "
+        f"\n{title}: heard {mean(0):.3f}   found {mean(1):.3f}   "
         f"extra {mean(2):.3f}   length {mean(3):.3f}   "
         f"meter exact {sum(r[4] == 'exact' for r in rows)}/{len(rows)}, "
         f"readable {sum(r[4] in ('exact', 'grouping', 'bars x2') for r in rows)}/{len(rows)}"

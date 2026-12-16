@@ -217,3 +217,28 @@ def test_a_violin_note_that_dips_and_is_bowed_again_is_a_new_note():
     assert starts(options_for("violin")) == [10, 80]
     assert starts(options_for("piano")) == [10]
     assert options_for("piano") == options_for("melody") == TranscribeOptions()
+
+
+def test_a_held_violin_note_is_split_only_by_a_clear_attack_under_an_accompaniment():
+    """Under a piano, the piano's attacks stir the onset model on the held violin note, so a
+    middling attack there is not a new note; alone, the same attack on a held note is one."""
+    import numpy as np
+
+    from video2sheet.transcribe import MIDI_OFFSET, N_PITCHES, decode_notes, options_for
+
+    def starts(accompanied: bool, height: float) -> list[int]:
+        frames = np.full((200, N_PITCHES), 0.02)
+        onsets = np.full((200, N_PITCHES), 0.05)
+        a = 76 - MIDI_OFFSET
+        frames[10:150, a] = 0.8
+        onsets[10, a] = 0.9
+        onsets[80, a] = height
+        if accompanied:
+            frames[60:120, 60 - MIDI_OFFSET] = 0.7  # a piano chord sounding under the held note
+            onsets[60, 60 - MIDI_OFFSET] = 0.9
+        notes = decode_notes(frames, onsets, options_for("violin"))
+        return sorted(start for start, _, pitch, _ in notes if pitch == 76)
+
+    assert starts(accompanied=False, height=0.76) == [10, 80]
+    assert starts(accompanied=True, height=0.76) == [10]
+    assert starts(accompanied=True, height=0.85) == [10, 80]

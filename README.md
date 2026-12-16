@@ -73,20 +73,31 @@ place and 98% of them the right length.
 three pieces written for the purpose (a held melody over moving arpeggios, a waltz, a tune
 down to the open G string), played on a violin with vibrato, over the piano or alone, and
 written as a violin part with the time signature and tempo given (the middle three
-columns over the pieces whose bar lines then match):
+columns over the pieces whose bar lines then match). The last two rows are the same
+recordings made to sound like a video (`--room`): a room's reverb, a little noise, and
+the Opus audio coding a video site stores:
 
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
-| violin with piano | 87% | 94% | 11% | 83% | 8 / 11 |
+| violin with piano | 87% | 93% | 7% | 85% | 8 / 11 |
 | violin alone | 90% | 89% | 5% | 88% | 6 / 11 |
+| violin with piano, in a room | 75% | 80% | 18% | 76% | 8 / 11 |
+| violin alone, in a room | 84% | 81% | 5% | 76% | 5 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
 single-line evidence above. Its bar lines usually still need `--time` and `--bpm`, and
 even then they land in the wrong place in 2 of the 11 pieces (4 of 11, and 4 readable
-unaided, with the piano's evidence). With a piano, the piano's bass and chords carry
-the beat.
+unaided, with the piano's evidence), and in 5 of the 11 in a room. With a piano, the
+piano's bass and chords carry the beat.
 
-These are clean recordings of simple pieces. Real videos are harder:
+In a room the reverb blurs where notes start: 6 (alone) to 12 (with piano) more in a
+hundred of the melody's notes are missed, and the piano's echo gets into the violin part
+more often. A held violin note over the piano is split only by a clear attack, which
+keeps a third or more of those stray notes out (written notes not in the melody 26% →
+18% in a room, 11% → 7% clean) at the cost of about one note in a hundred that the
+violin really played again (in the right place 94% → 93% clean, 81% → 80% in a room).
+
+These are simple pieces, rendered rather than recorded. Real videos are harder:
 
 - **The bar is the weak point.** Bars of three are often taken for bars of two or four
   (and the other way round), and free tempo can shift the bar lines. This is what the
@@ -104,8 +115,8 @@ These are clean recordings of simple pieces. Real videos are harder:
   accompaniment plays under it is left out; where the violin rests, the accompaniment's
   top note can still get in. It uses the `general` note model unless you choose another:
   the piano model hears every instrument as a piano. It also listens for a violin: a pitch
-  the line leaves and comes back to is a new note, even while the first one still rings.
-  No bowings or fingerings.
+  the line leaves and comes back to is a new note, even while the first one still rings,
+  but over an accompaniment only a clear attack splits a held note. No bowings or fingerings.
 - No dynamics, pedal marks, fingering or lyrics.
 - Nothing here has been checked against a real YouTube download yet (see below).
 
@@ -315,7 +326,7 @@ V2S_SOUNDFONT=/path/to/FluidR3_GM.sf2 python benchmarks/run.py --model piano
 
 Add `--given-meter` to tell it each piece's time signature and tempo, which measures
 the notation on its own. `benchmarks/violin.py` (same soundfont; `--solo` for the violin
-alone) measures violin parts.
+alone, `--room` to make it sound like a video, which needs ffmpeg) measures violin parts.
 
 `benchmarks/real.py` measures the beat and bar lines on 468 recorded performances
 (the notes as played, no audio). It needs the MAESTRO v3 MIDI files and the ASAP beat
