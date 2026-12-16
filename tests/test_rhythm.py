@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from pieces import BY_NAME
-from video2sheet.rhythm import METERS, constant_meter, estimate_meters
+from video2sheet.rhythm import METERS, Meter, constant_meter, estimate_meters
 
 
 def first_downbeat(piece):
@@ -110,3 +110,20 @@ def test_moved_bar_lines_are_described_as_a_reader_sees_them():
     assert off_beat.compared_with(shown) == "Bar lines half a beat later"
     assert constant_meter(notes, 100, "3/4", 0.6).compared_with(shown) == "3/4 at 100 bpm"
     assert constant_meter(notes, 50, "4/4", 0.6).compared_with(shown) == "4/4 at 50 bpm"
+
+
+def test_bar_lines_are_put_back_in_step_after_a_held_note():
+    """A note held past its time is counted as if in time, and every bar line after it is out
+    of step. Moving them from that bar on leaves out the beats the held note was counted with."""
+    beats = np.arange(0.0, 20.0)  # 4/4 at 60 bpm, a bar line every 4 seconds
+    meter = Meter(beats, "4/4", 0, 60.0)
+    struck = np.array([t for t in beats if not 6 < t < 9])  # beat 3 of bar 2 held until 9 s
+    later = meter.realigned(8.0, 2, struck)
+    assert list(downbeats(later)) == [0, 4, 10, 14, 18]  # the beats at 7 and 8 s are let go
+    assert len(later.beats) == len(beats) - 2 and later.bpm == meter.bpm
+    earlier = meter.realigned(8.2, -1, struck)  # the nearest bar line is meant
+    assert list(downbeats(earlier)) == [0, 4, 7.5, 11, 15, 19]  # a beat added in the held note
+    assert meter.realigned(0.0, 1, struck).downbeat == meter.moved(1).downbeat  # no bar before: all move
+    for wrong in (0, 4, -4):
+        with pytest.raises(ValueError, match="1 to 3 beats"):
+            meter.realigned(8.0, wrong, struck)

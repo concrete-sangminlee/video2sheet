@@ -1,6 +1,7 @@
 import itertools
 from fractions import Fraction as F
 
+import numpy as np
 import pytest
 
 from pieces import BY_NAME
@@ -329,3 +330,16 @@ def test_notes_json_reads_back(tmp_path):
     notes = [Note(start=0.5, end=1.25, pitch=60, velocity=80), Note(start=1.0, end=2.0, pitch=64, velocity=70)]
     save_notes(notes, tmp_path / "notes.json")
     assert load_notes(tmp_path / "notes.json") == notes
+
+
+@pytest.mark.parametrize("name, first_number", [("twinkle", 1), ("greensleeves", 0)])
+def test_each_written_bar_knows_its_place_in_the_recording(name, first_number):
+    piece = BY_NAME[name]
+    notes = piece.perform()
+    meter = true_meter(piece, notes)
+    score = build_score(notes, meter, parse_key(piece.key))
+    starts = score.bar_starts()
+    assert [number for number, _ in starts] == list(range(first_number, first_number + len(score.bars[0])))
+    lines = meter.beats[meter.downbeat % meter.beats_per_bar :: meter.beats_per_bar]
+    assert all(np.min(np.abs(lines - at)) < 1e-6 for _, at in starts)
+    assert np.allclose(np.diff([at for _, at in starts]), meter.beats_per_bar * 60 / meter.bpm)

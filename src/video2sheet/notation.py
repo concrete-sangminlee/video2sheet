@@ -110,6 +110,18 @@ class WrittenScore:
         midi.write(str(path))
         return path
 
+    def bar_starts(self) -> list[tuple[int, float]]:
+        """Each written bar's number and the time in the recording (seconds) of its bar line."""
+        origin = _first_bar(self.staves, self.meter) if any(self.staves) else Fraction(0)
+        bar = self.meter.beats_per_bar * self.meter.beat_quarters
+        beats = np.asarray(self.meter.beats, dtype=float)
+        first = 0 if self.pickup else 1
+        out = []
+        for index in range(len(self.bars[0]) if self.bars else 0):
+            position = float((origin + index * bar) / self.meter.beat_quarters)
+            out.append((first + index, float(np.interp(position, np.arange(len(beats)), beats))))
+        return out
+
     @property
     def _origin(self) -> Fraction:
         starts = [e.start for events in self.staves for e in events]

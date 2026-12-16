@@ -354,6 +354,7 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
             end=options.get("end"),
             reading=options.get("reading", 0),
             move=options.get("move", 0),
+            realign=[(float(at), int(beats)) for at, beats in options.get("realign", [])],
         )
         if job.kind == "again":
             result = pipeline.rewrite(Path(job.source), job.directory, choices, log=log)
@@ -610,12 +611,57 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
         parts.append(
             f'<div class="card"><h2>Bar lines in the wrong place?</h2><p class="hint">Write it again with the beats '
             f'or bar lines placed another way. It takes a few seconds; nothing is downloaded again.</p>'
-            f'<form method="post" action="/jobs/{job.id}/again">{buttons}</form></div>'
+            f'<form method="post" action="/jobs/{job.id}/again">{buttons}</form>{_realign_form(job)}</div>'
         )
     if job.log:
         progress = html.escape("\n".join(job.log[-200:]))
         parts.append(f'<details{" open" if running else ""}><summary>Progress</summary><pre>{progress}</pre></details>')
     return _page(job.label, "".join(parts), refresh=3 if running else None)
+
+
+_COUNTS = {1: "one beat", 2: "two beats", 3: "three beats", 4: "four beats", 5: "five beats"}
+
+
+def _bar_lines(job: WebJob) -> tuple[list[tuple[int, float]], int] | None:
+    """The written bars of a finished score (number, time of its bar line) and the beats in a bar."""
+    from .rhythm import METERS
+
+    try:
+        summary = json.loads((job.directory / "summary.json").read_text(encoding="utf-8"))
+        starts = [(int(number), float(at)) for number, at in summary["bar_starts_s"]]
+        per_bar = METERS[summary["meter"]["time_signature"]][0]
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    return (starts, per_bar) if len(starts) > 1 and per_bar > 1 else None
+
+
+def _beat_range(per_bar: int) -> str:
+    return "1 beat" if per_bar == 2 else f"1 to {per_bar - 1} beats"
+
+
+def _moved_words(beats: int) -> str:
+    return f"{_COUNTS.get(abs(beats), f'{abs(beats)} beats')} {'later' if beats > 0 else 'earlier'}"
+
+
+def _realign_form(job: WebJob) -> str:
+    """Where the bar lines are right at first and slip out of step later on (a held note
+    counted as if in time): move them from a given bar on."""
+    found = _bar_lines(job)
+    if found is None:
+        return ""
+    starts, per_bar = found
+    choices = [*range(1, per_bar), *range(-1, -per_bar, -1)]
+    options = "".join(f'<option value="{beats}">{_moved_words(beats)}</option>' for beats in choices)
+    first, last = starts[0][0], starts[-1][0]
+    return (
+        f'<form method="post" action="/jobs/{job.id}/again"><p class="hint">Right at first, but out of step '
+        f'from some bar on (often after a long held note)? Move the bar lines from that bar on. Each line of the '
+        f'score starts with the number of its first bar.</p>'
+        f'<div class="row"><div><label for="bar">From bar</label><input id="bar" name="bar" type="number" '
+        f'inputmode="numeric" min="{first}" max="{last}" required></div><div><label for="beats">Bar lines</label>'
+        f'<select id="beats" name="beats">{options}</select></div></div>'
+        f'<button class="other">Write it again with these bar lines</button></form>'
+    )
 
 
 # ----------------------------------------------------------------------------- requests
@@ -874,13 +920,34 @@ class Handler(BaseHTTPRequestHandler):
         of the beats and bar lines it offered."""
         earlier = self.server.jobs.get(job_id)
         form = urllib.parse.parse_qs(body.decode("utf-8", errors="replace"))
+        if "bar" in form:
+            return self._realign(earlier, form)
         number = form.get("other", [""])[0]
         offered = earlier.others if earlier and earlier.status == "done" else []
         other = offered[int(number)] if number.isdigit() and int(number) < len(offered) else None
         if other is None:
             raise ValueError("That score can no longer be written again; make it again from the start.")
         new_id = secrets.token_hex(6)
-        options = {**earlier.options, "reading": other["reading"], "move": other["move"], "again": other["label"]}
+        options = {**earlier.options, "reading": other["reading"], "move": other["move"], "realign": [],
+                   "again": other["label"]}
+        return WebJob(new_id, "again", earlier.label, str(earlier.directory), self.server.workdir / new_id, options)
+
+    def _realign(self, earlier: WebJob | None, form: dict) -> WebJob:
+        """A job that writes a finished score again with its bar lines moved from one bar on."""
+        found = _bar_lines(earlier) if earlier and earlier.status == "done" and earlier.others else None
+        if found is None:
+            raise ValueError("That score can no longer be written again; make it again from the start.")
+        starts, per_bar = found
+        bar, beats = form.get("bar", [""])[0].strip(), form.get("beats", [""])[0].strip()
+        times = dict(starts)
+        if not re.fullmatch(r"\d{1,5}", bar) or int(bar) not in times:
+            raise ValueError(f"Give the number of a bar of this score, from {starts[0][0]} to {starts[-1][0]}.")
+        if not re.fullmatch(r"-?\d", beats) or not 0 < abs(int(beats)) < per_bar:
+            raise ValueError(f"The bar lines can move by {_beat_range(per_bar)}.")
+        moved = [*earlier.options.get("realign", []), [times[int(bar)], int(beats)]]
+        label = f"from bar {int(bar)} on, bar lines {_moved_words(int(beats))}"
+        new_id = secrets.token_hex(6)
+        options = {**earlier.options, "realign": moved, "again": label}
         return WebJob(new_id, "again", earlier.label, str(earlier.directory), self.server.workdir / new_id, options)
 
     def _new_job(self, body: bytes) -> WebJob:
