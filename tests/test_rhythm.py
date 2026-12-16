@@ -96,3 +96,17 @@ def test_constant_meter_maps_time_to_beats():
 def test_too_few_notes_is_an_error():
     with pytest.raises(ValueError):
         estimate_meters(BY_NAME["twinkle"].perform()[:2])
+
+
+def test_moved_bar_lines_are_described_as_a_reader_sees_them():
+    notes = BY_NAME["twinkle"].perform()
+    shown = constant_meter(notes, 100, "4/4", 0.6)
+    assert shown.moved(1).compared_with(shown) == "Bar lines one beat later"
+    assert shown.moved(2).compared_with(shown) == "Bar lines two beats later"
+    assert shown.moved(-1).compared_with(shown) == "Bar lines one beat earlier"
+    assert shown.moved(4).downbeat == shown.downbeat and shown.moved(1).beats is shown.beats
+    assert np.min(np.abs(downbeats(shown.moved(1)) - (0.6 + 0.6))) < 1e-6  # one beat at 100 bpm later
+    off_beat = constant_meter(notes, 100, "4/4", 0.9)
+    assert off_beat.compared_with(shown) == "Bar lines half a beat later"
+    assert constant_meter(notes, 100, "3/4", 0.6).compared_with(shown) == "3/4 at 100 bpm"
+    assert constant_meter(notes, 50, "4/4", 0.6).compared_with(shown) == "4/4 at 50 bpm"

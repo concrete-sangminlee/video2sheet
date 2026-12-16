@@ -1,5 +1,6 @@
 """The password-protected web page, driven over real HTTP on a free port."""
 
+import html
 import http.client
 import threading
 import time
@@ -260,3 +261,22 @@ def test_a_real_quick_job_from_an_upload(server, tmp_path):
     assert status == 200 and data.startswith(b"%PDF")
     status, headers, data = call(server, "GET", response_headers["Location"] + "/html", cookie=cookie)
     assert status == 200 and b"<svg" in data and "inline" in headers["Content-Disposition"]
+
+    # Bar lines in the wrong place: write it again from the same notes with another placing.
+    path = response_headers["Location"]
+    page = call(server, "GET", path, cookie=cookie)[2].decode()
+    assert "Bar lines in the wrong place?" in page and job.others
+    assert f'action="{path}/again"' in page and html.escape(job.others[0]["label"]) in page
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    status, again_headers, _ = call(server, "POST", f"{path}/again", b"other=0", form, cookie)
+    assert status == 303 and again_headers["Location"] != path
+    again = wait_for(server, again_headers["Location"], cookie)
+    assert again.status == "done", again.error
+    assert again.kind == "again" and again.label == "Twinkle" and again.directory != job.directory
+    assert f"Written again: {job.others[0]['label']}." in again.notes
+    assert call(server, "GET", again_headers["Location"] + "/pdf", cookie=cookie)[2].startswith(b"%PDF")
+    for bad in (b"other=99", b"other=-1", b"other=x", b""):
+        status, _, page = call(server, "POST", f"{path}/again", bad, form, cookie)
+        assert status == 400 and b"can no longer be written again" in page
+    assert call(server, "POST", "/jobs/000000000000/again", b"other=0", form, cookie)[0] == 400
+    assert call(server, "POST", f"{path}/again", b"other=0", form)[0] == 303  # not signed in: to the sign-in page

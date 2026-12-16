@@ -31,7 +31,8 @@ and the rhythm readings before building anything.
 3. Build the score from the reading you find most plausible, then look at the page and the bar listing.
 4. Ask whether it reads like music:
    - Do long notes, bass notes and chord changes sit on bar lines and strong beats? If they sit just \
-before or after, the bar lines are shifted: try a reading with a different first bar line.
+before or after, the bar lines are shifted: try a reading with a different first bar line, or the \
+same reading with move_bar_lines.
    - Is the page crowded with ties across beats and offbeat rests? That usually means the wrong \
 pulse or shifted bars, not syncopated music.
    - Are most notes sixteenths or shorter, or is nearly every bar a few long notes? Try the reading at \

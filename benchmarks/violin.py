@@ -14,6 +14,9 @@ and the choice of line are measured:
   extra   share of the written notes that are not in the melody
   length  of the notes found, the share written with the right length
   meter   what the time signature and tempo would have been read as without help
+
+Where the bar lines still land wrong with the time signature and tempo given, it says whether
+one of the other placings the page offers ("Bar lines one beat later") would put them right.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from soundfont import like_a_video, render_parts
 from video2sheet import notation
 from video2sheet.harmony import parse_key
 from video2sheet.notes import Note
-from video2sheet.pipeline import analyze
+from video2sheet.pipeline import READINGS, analyze, other_readings
 from video2sheet.rhythm import METERS, estimate_meters
 from video2sheet.transcribe import options_for, transcribe
 
@@ -93,22 +96,29 @@ def main() -> None:
             unaided = meter_verdict(piece, estimate_meters(notes)[0])
         except ValueError:  # no steady beat found at all
             unaided = "none"
+        fix = None
         try:
-            meter = analyze(notes, piece.time_signature, bpm).meters[0]
+            readings = analyze(notes, piece.time_signature, bpm).meters[:READINGS]
+            meter = readings[0]
             verdict = meter_verdict(piece, meter)
         except ValueError:
             verdict = "none"
+        if verdict not in ("exact", "none"):
+            offered = other_readings(readings, 0, 0, notes[0].start)
+            fix = next((o["label"] for o in offered
+                        if meter_verdict(piece, readings[o["reading"]].moved(o["move"])) == "exact"), "")
         found = extra = length = None
         if verdict == "exact":
             options = notation.ScoreOptions(arrangement="violin")
             found, extra, length = line_scores(piece, notation.build_score(notes, meter, parse_key(piece.key), options))
-        rows.append((heard(notes, melody), found, extra, length, unaided))
+        rows.append((heard(notes, melody), found, extra, length, unaided, verdict, fix))
         print(
             f"{piece.name:20s} heard {rows[-1][0]:.2f}  "
             f"found {'  - ' if found is None else f'{found:.2f}'}  "
             f"extra {'  - ' if extra is None else f'{extra:.2f}'}  "
             f"length {'  - ' if length is None else f'{length:.2f}'}  meter {unaided}"
-            + ("" if verdict == "exact" else f"  (given meter read as {verdict})")
+            + ("" if verdict == "exact" else f"  (given meter read as {verdict}"
+               + (f"; fixed by \"{fix}\")" if fix else ")"))
         )
 
     def mean(index: int) -> float:
@@ -120,7 +130,9 @@ def main() -> None:
         f"\n{title}: heard {mean(0):.3f}   found {mean(1):.3f}   "
         f"extra {mean(2):.3f}   length {mean(3):.3f}   "
         f"meter exact {sum(r[4] == 'exact' for r in rows)}/{len(rows)}, "
-        f"readable {sum(r[4] in ('exact', 'grouping', 'bars x2') for r in rows)}/{len(rows)}"
+        f"readable {sum(r[4] in ('exact', 'grouping', 'bars x2') for r in rows)}/{len(rows)}\n"
+        f"bar lines wrong with the meter given: {sum(r[5] != 'exact' for r in rows)}/{len(rows)}, "
+        f"put right by one of the offered placings: {sum(bool(r[6]) for r in rows)}"
     )
 
 
