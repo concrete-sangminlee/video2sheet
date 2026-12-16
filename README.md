@@ -81,7 +81,7 @@ the Opus audio coding a video site stores:
 | --- | --- | --- | --- | --- | --- |
 | violin with piano | 91% | 95% | 2% | 91% | 8 / 11 |
 | violin alone | 93% | 96% | 0% | 92% | 7 / 11 |
-| violin with piano, in a room | 84% | 88% | 9% | 83% | 8 / 11 |
+| violin with piano, in a room | 84% | 88% | 8% | 82% | 8 / 11 |
 | violin alone, in a room | 85% | 88% | 2% | 83% | 6 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
@@ -120,15 +120,15 @@ beats found, within 150 ms); bar lines count within 150 ms:
 
 | | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Bar lines right (F) | After one tap | And two moves from a bar on |
 | --- | --- | --- | --- | --- | --- | --- |
-| violin with three winds | 80% | 84% | 32% | 0.31 | 0.46 | 0.65 |
+| violin with three winds | 80% | 84% | 29% | 0.31 | 0.46 | 0.65 |
 | violin alone | 88% | 91% | 8% | 0.23 | 0.33 | 0.53 |
-| with three winds, in a room | 73% | 78% | 31% | 0.32 | 0.44 | 0.59 |
+| with three winds, in a room | 73% | 78% | 28% | 0.32 | 0.44 | 0.59 |
 | alone, in a room | 80% | 83% | 7% | 0.18 | 0.32 | 0.51 |
 
 The notes of a violin alone hold up: nine in ten are written with the right pitch in the
-right place. Under winds that play in the violin's own register and attack with it, a
-third of what is written is theirs, mostly where the note model loses a held violin note
-under them. The bar lines are the weak point: a chorale holds the end of every line (a
+right place. Under winds that play in the violin's own register and attack with it,
+nearly three in ten of the notes written are theirs, mostly where the note model loses a
+held violin note under them. The bar lines are the weak point: a chorale holds the end of every line (a
 fermata), the held note is counted as if in time, and every bar line after it is out of
 step; with a piano or a steadier tempo they come out much better (above), but rubato does
 the same on a smaller scale. No placing of the whole piece mends that, so the page also
@@ -169,6 +169,19 @@ alone (0.50 → 0.51 alone in a room); with nothing given 0.28 → 0.22 alone an
 lines of Ode to Joy played alone now land a beat off (the choice between the two placings
 was nearly even before), which one tap on "Bar lines one beat later" puts right. A long
 note bowed again in the middle, as players do in a fermata, is split too.
+
+Winds or strings in the violin's register move under its notes: a note of theirs starts
+while the violin's note still sounds and goes on under the violin's next one. Starting
+near the end of the violin's note, it was taken for the violin's next note and written
+between the two. A violin playing one line cannot sound under its own notes like that,
+so where the violin's next note follows without a gap, the note between lies a
+minor third or more below both, and another part sounds through its start, it is left
+out. On the chorales, written notes not the violin's 32% → 29% with the winds and
+31% → 28% in a room (on the held-out half 29% → 26% and 27% → 24%), with every other
+figure the same. In the violin benchmark only one piece changed, the waltz with the piano
+in a room: its stray notes 21% → 15%, but a melody note before a rest is now written on
+through the rest, its echo heard as the note, where before the piano's stray note cut it
+short (right length 91% → 82% for that piece, 83% → 82% over the eleven).
 
 These are simple pieces, rendered rather than recorded. Real videos are harder:
 
