@@ -79,9 +79,9 @@ the Opus audio coding a video site stores:
 
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
-| violin with piano | 87% | 93% | 7% | 85% | 8 / 11 |
+| violin with piano | 87% | 93% | 2% | 89% | 8 / 11 |
 | violin alone | 90% | 89% | 5% | 88% | 6 / 11 |
-| violin with piano, in a room | 75% | 80% | 18% | 76% | 8 / 11 |
+| violin with piano, in a room | 75% | 80% | 16% | 77% | 8 / 11 |
 | violin alone, in a room | 84% | 81% | 5% | 76% | 5 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
@@ -99,6 +99,10 @@ more often. A held violin note over the piano is split only by a clear attack, w
 keeps a third or more of those stray notes out (written notes not in the melody 26% →
 18% in a room, 11% → 7% clean) at the cost of about one note in a hundred that the
 violin really played again (in the right place 94% → 93% clean, 81% → 80% in a room).
+Where the violin rests for a moment, the top of the piano's arpeggio is not taken for
+it: a short note an octave or more below the violin's line, with the piano playing
+around it, is left out (7% → 2% clean, 18% → 16% in a room). A violin alone keeps such
+notes: there they are string crossings.
 
 These are simple pieces, rendered rather than recorded. Real videos are harder:
 
@@ -115,9 +119,10 @@ These are simple pieces, rendered rather than recorded. Real videos are harder:
 - **A violin part** (`--violin`) is the top line of what was heard, on one treble staff,
   moved by whole octaves into the violin's range (from the open G string up); a stray
   note below it goes up an octave on its own. While the violin holds a note, what the
-  accompaniment plays under it is left out; where the violin rests, the accompaniment's
-  top note can still get in. It uses the `general` note model unless you choose another:
-  the piano model hears every instrument as a piano. It also listens for a violin: a pitch
+  accompaniment plays under it is left out, and so is the top of an arpeggio heard in a
+  short rest; where the violin rests longer, the accompaniment's top note can still get
+  in. It uses the `general` note model unless you choose another: the piano model hears
+  every instrument as a piano. It also listens for a violin: a pitch
   the line leaves and comes back to is a new note, even while the first one still rings,
   but over an accompaniment only a clear attack splits a held note. No bowings or fingerings.
 - No dynamics, pedal marks, fingering or lyrics.
