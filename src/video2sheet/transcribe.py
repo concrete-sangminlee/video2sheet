@@ -43,6 +43,7 @@ class TranscribeOptions:
     infer_onsets: bool = False  # also start notes where energy jumps (finds more, invents more)
     reattack_threshold: float | None = 0.72  # an attack on a pitch already sounding must reach this to split it
     held: float = 0.3  # a pitch is "already sounding" if its note probability stayed this high just before
+    reattack_among: float | None = None  # reattack_threshold where other notes sound too (None: the same)
     min_note_ms: float = 110.0
     min_pitch: int = 21
     max_pitch: int = 108
@@ -52,8 +53,9 @@ def options_for(part: str) -> TranscribeOptions:
     """The note detection for what the score is written for. A piano's notes fade as they ring,
     and an attack the note model half hears on a fading note is seldom a new one. A bowed note
     keeps its strength while it sounds, so on a violin a pitch that has faded or dipped (the
-    line went elsewhere and came back) is attacked anew."""
-    return TranscribeOptions(held=0.45) if part == "violin" else TranscribeOptions()
+    line went elsewhere and came back) is attacked anew; but under an accompaniment, whose
+    attacks stir the onset model on the held violin note, only a clear attack splits it."""
+    return TranscribeOptions(held=0.45, reattack_among=0.8) if part == "violin" else TranscribeOptions()
 
 
 @lru_cache(maxsize=1)
@@ -158,7 +160,16 @@ def decode_notes(
         # note; only a clear attack starts the same pitch again.
         before = np.stack([frames[np.maximum(onset_t - k, 0), onset_f] for k in range(_SOUNDING_FRAMES + 1)])
         sounding = (onset_t >= _SOUNDING_FRAMES) & (before.min(axis=0) >= options.held)
-        keep = ~sounding | (peaks[onset_t, onset_f] >= options.reattack_threshold)
+        need = np.full(len(onset_t), options.reattack_threshold)
+        if options.reattack_among is not None:
+            # Other instruments' attacks stir the onset head on a held pitch, so where other notes
+            # sound (beyond the pitch and its neighbours, which vibrato touches) the attack must be clearer.
+            now = frames[onset_t] >= thresh
+            rows = np.arange(len(onset_t))
+            for step in (-1, 0, 1):
+                now[rows, np.clip(onset_f + step, 0, N_PITCHES - 1)] = False
+            need[now.any(axis=1)] = options.reattack_among
+        keep = ~sounding | (peaks[onset_t, onset_f] >= need)
         onset_t, onset_f = onset_t[keep], onset_f[keep]
 
     remaining = frames.copy()

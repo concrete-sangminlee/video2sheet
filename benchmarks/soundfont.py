@@ -107,3 +107,34 @@ def render_parts(
     if peak > 0:
         audio = audio * (0.8 / peak)
     sf.write(str(out), audio, SR)
+
+
+def like_a_video(src: Path, dst: Path, seconds: float = 1.2, wet: float = 0.35, noise_db: float = -50.0) -> None:
+    """Make a recording sound like one from a video: a room's reverb (60 dB down after
+    `seconds`), a little noise, and a round trip through Opus at 128 kb/s, as a video site
+    stores it. Needs ffmpeg with libopus. The same input always gives the same output."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    from scipy.signal import fftconvolve
+
+    if not shutil.which("ffmpeg"):
+        raise SystemExit("ffmpeg is needed to make the room recordings.")
+    audio, sr = sf.read(str(src), dtype="float32")
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    rng = np.random.default_rng(0)
+    t = np.arange(int(seconds * sr)) / sr
+    response = rng.standard_normal(len(t)) * np.exp(-6.9 * t / seconds)
+    response[: int(0.01 * sr)] = 0  # the first reflection after 10 ms
+    response /= np.sqrt(np.sum(response**2))
+    mixed = (1 - wet) * audio + wet * fftconvolve(audio, response)[: len(audio)]
+    mixed = 0.7 * mixed / (np.max(np.abs(mixed)) or 1.0)
+    mixed += 10 ** (noise_db / 20) * rng.standard_normal(len(mixed))
+    with tempfile.TemporaryDirectory() as folder:
+        raw, opus = Path(folder) / "raw.wav", Path(folder) / "audio.opus"
+        sf.write(str(raw), mixed.astype(np.float32), sr)
+        ffmpeg = ["ffmpeg", "-v", "error", "-y", "-i"]
+        subprocess.run([*ffmpeg, str(raw), "-c:a", "libopus", "-b:a", "128k", str(opus)], check=True)
+        subprocess.run([*ffmpeg, str(opus), "-ar", str(sr), "-ac", "1", str(dst)], check=True)
