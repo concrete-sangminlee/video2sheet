@@ -137,6 +137,22 @@ def test_command_line(recording, tmp_path, capsys):
     assert "no file" in capsys.readouterr().err
 
 
+def test_a_violin_part_listens_for_a_violin(recording, tmp_path, monkeypatch):
+    from video2sheet import pipeline
+    from video2sheet.transcribe import options_for
+
+    class Heard(Exception):
+        pass
+
+    def listen(path, model, options, **_):
+        raise Heard(model, options)
+
+    monkeypatch.setattr(pipeline, "transcribe", listen)
+    with pytest.raises(Heard) as heard:
+        run(str(recording), tmp_path / "out", Choices(arrangement="violin"))
+    assert heard.value.args == ("general", options_for("violin"))
+
+
 def test_a_violin_part_listens_with_the_general_model():
     assert model_for(Choices(arrangement="violin")) == "general"
     assert model_for(Choices(arrangement="violin", model="piano")) == "piano"  # unless asked
@@ -177,3 +193,27 @@ def test_a_held_note_is_not_split_by_a_weak_attack():
     assert starts(0.65) == [10]  # a stir in the middle of the note
     assert starts(0.85) == [10, 80]  # a real second attack on the same pitch
     assert starts(0.65, reattack_threshold=None) == [10, 80]  # as before the threshold existed
+
+
+def test_a_violin_note_that_dips_and_is_bowed_again_is_a_new_note():
+    """A violin leaving a pitch and coming back to it: the pitch dips without falling silent,
+    and the new attack is only half heard. On a violin that is a new note; a piano's fading
+    note is held through such an attack."""
+    import numpy as np
+
+    from video2sheet.transcribe import MIDI_OFFSET, N_PITCHES, TranscribeOptions, decode_notes, options_for
+
+    frames = np.full((200, N_PITCHES), 0.02)
+    onsets = np.full((200, N_PITCHES), 0.05)
+    a = 72 - MIDI_OFFSET
+    frames[10:150, a] = 0.8
+    frames[76:81, a] = 0.4  # the line went to another note for a moment
+    onsets[10, a] = 0.9
+    onsets[80, a] = 0.67
+
+    def starts(options):
+        return sorted(start for start, _, pitch, _ in decode_notes(frames, onsets, options) if pitch == 72)
+
+    assert starts(options_for("violin")) == [10, 80]
+    assert starts(options_for("piano")) == [10]
+    assert options_for("piano") == options_for("melody") == TranscribeOptions()

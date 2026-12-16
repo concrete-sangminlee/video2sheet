@@ -11,7 +11,7 @@ from .. import notation, render
 from ..harmony import parse_key
 from ..notes import save_notes, summarize_notes, write_midi
 from ..pipeline import analyze, export
-from ..transcribe import transcribe
+from ..transcribe import options_for, transcribe
 from .job import Job
 
 PAGE_WIDTH = 1000  # pixels; an A4 page is then 1414 tall, inside the size Claude reads at full detail
@@ -63,6 +63,13 @@ TOOLS = [
                     "description": "Seconds into the recording to start from. Omit for the beginning.",
                 },
                 "end": {"type": "number", "description": "Seconds into the recording to stop at. Omit for the end."},
+                "violin": {
+                    "type": "boolean",
+                    "description": (
+                        "True when the score is a violin part: a pitch that fades or dips and is bowed again is "
+                        "then heard as a new note, as a violin plays it. Default false, for a piano's ringing notes."
+                    ),
+                },
             },
             "additionalProperties": False,
         },
@@ -341,7 +348,8 @@ def _transcribe(job: Job, arguments: dict) -> ToolResult:
     start, end = arguments.get("start"), arguments.get("end")
     if start is not None and end is not None and end <= start:
         return ToolResult("end must be later than start.", is_error=True)
-    notes, model = transcribe(job.audio_path, arguments.get("model", "auto"), start=start, end=end)
+    part = "violin" if arguments.get("violin") else "piano"
+    notes, model = transcribe(job.audio_path, arguments.get("model", "auto"), options_for(part), start=start, end=end)
     if len(notes) < 8:
         return ToolResult(
             f"Only {len(notes)} notes were found. The audio may be silent, speech or percussion only; "

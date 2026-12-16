@@ -26,7 +26,8 @@ A wrong reading still produces a tidy-looking page, so judge it as a musician wo
 
 1. Call get_source_info. The title and description often tell you the instrument, and sometimes the \
 key, tempo or time signature. Choose the piano model for piano music and the general model otherwise.
-2. Call transcribe once. Read the note summary and the rhythm readings before building anything.
+2. Call transcribe once (with violin true when you are asked for a violin part). Read the note summary \
+and the rhythm readings before building anything.
 3. Build the score from the reading you find most plausible, then look at the page and the bar listing.
 4. Ask whether it reads like music:
    - Do long notes, bass notes and chord changes sit on bar lines and strong beats? If they sit just \

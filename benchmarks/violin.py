@@ -32,7 +32,7 @@ from video2sheet.harmony import parse_key
 from video2sheet.notes import Note
 from video2sheet.pipeline import analyze
 from video2sheet.rhythm import METERS, estimate_meters
-from video2sheet.transcribe import transcribe
+from video2sheet.transcribe import options_for, transcribe
 
 VIOLIN, PIANO = 40, 0
 
@@ -79,7 +79,7 @@ def main() -> None:
         if not wav.exists():
             parts = [(melody, VIOLIN, True)] + ([] if args.solo else [(rest, PIANO, False)])
             render_parts(parts, wav)
-        notes, _ = transcribe(wav, "general")
+        notes, _ = transcribe(wav, "general", options_for("violin"))
         _, beat_quarters, _ = METERS[piece.time_signature]
         bpm = piece.qpm / float(beat_quarters)
         try:
