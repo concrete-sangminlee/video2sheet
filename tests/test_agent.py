@@ -460,3 +460,16 @@ def test_a_refused_session_costs_nothing_in_the_record(recording, tmp_path, monk
     assert cli.main(["make", str(recording), "-o", str(tmp_path / "out")]) == 1
     month = spending.month_summary(None)
     assert month.runs == 1 and month.spent == 0
+
+
+def test_the_agent_can_listen_for_a_violin_part(recording, tmp_path, monkeypatch):
+    from video2sheet.transcribe import options_for
+
+    seen = []
+    real = tools.transcribe
+    monkeypatch.setattr(tools, "transcribe", lambda path, model, options, **k: seen.append(options) or real(
+        path, model, options, **k))
+    job = Job(source=str(recording), directory=tmp_path)
+    assert not run_tool(job, "transcribe", {"model": "general", "violin": True}).is_error
+    assert not run_tool(job, "transcribe", {"model": "general"}).is_error
+    assert seen == [options_for("violin"), options_for("piano")]

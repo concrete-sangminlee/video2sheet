@@ -11,7 +11,7 @@ from . import notation, render
 from .harmony import Key, estimate_keys, parse_key
 from .notes import Note, save_notes, summarize_notes, write_midi
 from .rhythm import METERS, Meter, estimate_meters
-from .transcribe import transcribe
+from .transcribe import options_for, transcribe
 
 
 @dataclass
@@ -98,7 +98,9 @@ def run(source: str, directory: Path, choices: Choices | None = None, log=lambda
     )
     title = choices.title or info.title
     log(f'Listening to "{title}" ({info.duration / 60:.1f} min)...')
-    notes, model = transcribe(audio_path, model_for(choices), start=choices.start, end=choices.end)
+    notes, model = transcribe(
+        audio_path, model_for(choices), options_for(choices.arrangement), start=choices.start, end=choices.end
+    )
     if len(notes) < 8:
         raise audio_module.AudioError(
             "Almost no notes were found in this audio. It may be silent, speech, or percussion only."

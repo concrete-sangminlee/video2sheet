@@ -77,8 +77,8 @@ columns over the pieces whose bar lines then match):
 
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
-| violin with piano | 87% | 93% | 11% | 83% | 8 / 11 |
-| violin alone | 89% | 89% | 5% | 88% | 6 / 11 |
+| violin with piano | 87% | 94% | 11% | 83% | 8 / 11 |
+| violin alone | 90% | 89% | 5% | 88% | 6 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
 single-line evidence above. Its bar lines usually still need `--time` and `--bpm`, and
@@ -103,7 +103,9 @@ These are clean recordings of simple pieces. Real videos are harder:
   note below it goes up an octave on its own. While the violin holds a note, what the
   accompaniment plays under it is left out; where the violin rests, the accompaniment's
   top note can still get in. It uses the `general` note model unless you choose another:
-  the piano model hears every instrument as a piano. No bowings or fingerings.
+  the piano model hears every instrument as a piano. It also listens for a violin: a pitch
+  the line leaves and comes back to is a new note, even while the first one still rings.
+  No bowings or fingerings.
 - No dynamics, pedal marks, fingering or lyrics.
 - Nothing here has been checked against a real YouTube download yet (see below).
 
