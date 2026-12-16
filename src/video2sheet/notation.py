@@ -369,6 +369,9 @@ def _split_thresholds(attack_pitches: list[list[int]], held_pitches: list[list[i
 
 _HOLD_SECONDS = 0.25  # a note must outlast the next attack by this much to count as held, not just legato
 _EARLY_SECONDS = 0.15  # how far ahead of a violin's soft attack the accompaniment's attack may come
+_JOIN_OVERLAP = 0.05  # seconds a note must sound under each of two joined line notes to be taken as under the join
+_JOIN_GAP = 0.1  # seconds two line notes may lie apart and still be joined (a bow change, a legato move)
+_JOIN_BELOW = 3  # semitones (a minor third) a note under a join lies below both line notes
 
 
 def _staff_events(
@@ -561,6 +564,7 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
             source = [(start, members) for start, members in reach if members] or source
             top = _without_dips(_skyline(source, part), ordered, meter.beat_quarters)
             top = _without_early_entries(top, ordered)
+            top = _without_notes_under_joins(top, ordered)
         else:
             top = [(start, [max(members, key=lambda m: m[1].pitch)]) for start, members in source]
         if options.arrangement == "violin":
@@ -709,6 +713,32 @@ def _without_early_entries(
                 continue
         kept.append((start, members))
         index += 1
+    return kept
+
+
+def _without_notes_under_joins(
+    line: list[tuple[Fraction, list]], onsets: list[tuple[Fraction, list]]
+) -> list[tuple[Fraction, list]]:
+    """Leave out an accompaniment's note that the line took where it sounds under the join of
+    two of the violin's notes: it starts while the note before is still sounding and goes on
+    after the next one starts, the two follow each other without a gap, it lies a minor third
+    or more below both, and another part sounds through its start. Winds or strings in the
+    violin's register move under its notes like this; a violin playing one line cannot."""
+    in_line = {id(members[0][1]) for _, members in line}
+    others = [n for _, members in onsets for _, n in members if id(n) not in in_line]
+    kept: list[tuple[Fraction, list]] = []
+    for index, (start, members) in enumerate(line):
+        if kept and index + 1 < len(line):
+            note, before, after = members[0][1], kept[-1][1][0][1], line[index + 1][1][0][1]
+            if (
+                min(before.pitch, after.pitch) - note.pitch >= _JOIN_BELOW
+                and before.end - note.start >= _JOIN_OVERLAP
+                and note.end - after.start >= _JOIN_OVERLAP
+                and after.start - before.end <= _JOIN_GAP
+                and any(o.start <= note.start - _JOIN_OVERLAP and o.end >= note.start + _JOIN_OVERLAP for o in others)
+            ):
+                continue
+        kept.append((start, members))
     return kept
 
 

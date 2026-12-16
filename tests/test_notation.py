@@ -287,6 +287,26 @@ def test_an_accompaniment_attacked_just_before_the_violin_is_not_the_violin():
     assert [e.pitches for e in staves[0]] == [(71,), (64,), (72,)]
 
 
+def test_a_note_under_the_join_of_two_violin_notes_is_not_the_violins():
+    """Winds or strings in the violin's register move under its notes: a note that starts while
+    one violin note sounds and goes on into the next, which follows without a gap, is theirs.
+    The violin's own lower note between two others stays, and so does any such note where
+    nothing else sounds (a violin alone whose notes ring into each other in a room)."""
+    violin = [Note(0.0, 1.02, 74, 100), Note(1.0, 1.95, 76, 100)]
+    alto = Note(0.8, 1.3, 67, 80)  # starts under the first note, goes on under the second
+    bass = Note(0.0, 1.95, 50, 80)
+    meter = constant_meter(violin, 120, "4/4", 0.0)
+
+    def line(notes: list[Note]) -> list[tuple[int, ...]]:
+        staves, _ = notation.arrange(notes, meter, ScoreOptions(arrangement="violin"))
+        return [e.pitches for e in staves[0]]
+
+    assert line([*violin, alto, bass]) == [(74,), (76,)]
+    assert line([*violin, alto]) == [(74,), (67,), (76,)]
+    own = [Note(0.0, 0.85, 74, 100), Note(0.75, 1.3, 67, 100), Note(1.25, 1.95, 76, 100)]  # rings on, then moves
+    assert line([*own, bass]) == [(74,), (67,), (76,)]
+
+
 def test_pages_engrave_in_any_thread(tmp_path):
     """The web page engraves in its job thread; the fonts must be found there and after."""
     import threading
