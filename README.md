@@ -88,7 +88,10 @@ A violin alone gives the beat little to hold on to (no bass, no chords), so it u
 single-line evidence above. Its bar lines usually still need `--time` and `--bpm`, and
 even then they land in the wrong place in 2 of the 11 pieces (4 of 11, and 4 readable
 unaided, with the piano's evidence), and in 5 of the 11 in a room. With a piano, the
-piano's bass and chords carry the beat.
+piano's bass and chords carry the beat. Under the score, the page offers other placings
+of the beats and bar lines ("Bar lines one beat later") to write it again from in a few
+seconds; across these four sets, one of them puts the bar lines right in 7 of the 11
+times they land wrong with the meter given (all 4 with the piano, 3 of the 7 alone).
 
 In a room the reverb blurs where notes start: 6 (alone) to 12 (with piano) more in a
 hundred of the melody's notes are missed, and the piano's echo gets into the violin part
@@ -102,7 +105,7 @@ These are simple pieces, rendered rather than recorded. Real videos are harder:
 - **The bar is the weak point.** Bars of three are often taken for bars of two or four
   (and the other way round), and free tempo can shift the bar lines. This is what the
   agent in `make` is for; with `quick`, `--time` and `--bpm` fix most cases, and the
-  command prints its second guess.
+  page (or the command) offers other placings of the bar lines to write it again from.
 - **Songs with a band or vocals** come out as a rough piano reduction of everything
   that sounds, not as an arrangement.
 - **Each staff has at most two voices.** A note held while others move keeps its length;
@@ -190,16 +193,17 @@ Options for both commands (`--help` lists all):
 
 `make` also takes `--hint "..."` (anything else worth knowing, repeatable) and
 `--budget 3` (the most the agent may spend on the job, in dollars at list prices).
-`quick` also takes `--finest 8th|16th|32nd`, `--no-triplets`, `--split PITCH` and
-`--one-voice`.
+`quick` also takes `--finest 8th|16th|32nd`, `--no-triplets`, `--split PITCH`,
+`--one-voice`, and `--reading N` and `--move-bars BEATS` (another placing of the beats and
+bar lines; it prints the ones worth trying).
 
 ## The agent
 
 `make` runs a [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview)
 session. Anthropic hosts the agent's reasoning loop; every tool it uses runs on your
 computer. It has six tools: look up the video's details, detect the notes, re-rank the
-rhythm with a meter or tempo of its choosing, build the score, look at pages or bars, and
-finish with a verdict.
+rhythm with a meter or tempo of its choosing, build the score (with the bar lines moved if
+they look shifted), look at pages or bars, and finish with a verdict.
 
 Sign in once, with either of these:
 
@@ -265,7 +269,9 @@ video2sheet serve
 The first command asks for a password of your choosing, without showing it or keeping it
 in your shell's history. The second serves http://localhost:8000: a form for a link or an
 audio file, what to write it for (violin, piano or the melody), more options folded away,
-and the finished scores. It fits a phone's screen and can be added to its home screen.
+and the finished scores. If the bar lines of a quick score are in the wrong place, a tap
+under it writes it again from the same notes with the beats or bar lines placed another
+way, in a few seconds. It fits a phone's screen and can be added to its home screen.
 Nothing works until the password is entered. Wrong passwords lock the door for a while,
 a sign-in lasts 12 hours (30 days on a device you ask it to remember), one job runs at a
 time, and agent jobs keep to the monthly limit and to `--max-budget` (default $3) each.

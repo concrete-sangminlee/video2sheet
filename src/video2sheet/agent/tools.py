@@ -117,6 +117,13 @@ TOOLS = [
                         "Number of the rhythm reading to use, from the latest list. Default 0, the best fit."
                     ),
                 },
+                "move_bar_lines": {
+                    "type": "integer",
+                    "description": (
+                        "Keep the reading's beats but move every bar line this many beats later (negative: "
+                        "earlier), when the strong beats of the music fall in the middle of the bars. Default 0."
+                    ),
+                },
                 "write_as": {
                     "type": "string",
                     "enum": ["2/4", "2/2", "3/4", "3/8", "3/2"],
@@ -390,7 +397,7 @@ def _build_score(job: Job, arguments: dict) -> ToolResult:
     index = arguments.get("meter", 0)
     if not 0 <= index < len(job.meters):
         return ToolResult(f"There is no rhythm reading {index}; choose 0 to {len(job.meters) - 1}.", is_error=True)
-    meter = job.meters[index]
+    meter = job.meters[index].moved(arguments.get("move_bar_lines", 0))
     if arguments.get("write_as"):
         meter = meter.written_as(arguments["write_as"])
     key = parse_key(arguments["key"]) if arguments.get("key") else job.keys[0][0]

@@ -80,6 +80,10 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--one-voice", action="store_true",
                        help="never give held notes a second voice on the staff "
                        "(tidier when the pedal blurs everything)")
+    quick.add_argument("--reading", type=int, default=1, metavar="N",
+                       help="write the Nth reading of the rhythm (default: 1, the best; quick lists the others)")
+    quick.add_argument("--move-bars", type=int, default=0, metavar="BEATS",
+                       help="move every bar line this many beats later (negative: earlier)")
 
     serve = commands.add_parser(
         "serve", help="run a web page for making sheet music, behind a password",
@@ -249,6 +253,8 @@ def _quick(args: argparse.Namespace) -> int:
         cookies_from_browser=args.cookies_from_browser,
         cookies=args.cookies,
         max_minutes=args.max_minutes,
+        reading=args.reading - 1,
+        move=args.move_bars,
     )
     result = run(args.source, directory, choices, log=lambda message: print(message, file=sys.stderr))
     summary = result.summary
@@ -257,8 +263,10 @@ def _quick(args: argparse.Namespace) -> int:
     for label, name in (("Sheet music", "pdf"), ("Web page", "html"), ("MusicXML", "musicxml"), ("MIDI", "midi")):
         print(f"  {label + ':':12s} {result.files[name]}")
     if summary["other_meters"]:
-        other = summary["other_meters"][0]
-        print(f'If the rhythm reads wrong, try: --time {other["time_signature"]} --bpm {other["bpm"]:.0f}')
+        print("If the beats or bar lines are in the wrong place, run it again with the same options and:")
+        for other in summary["other_meters"]:
+            flags = f'--reading {other["reading"] + 1}' + (f' --move-bars {other["move"]}' if other["move"] else "")
+            print(f'  {flags:28s} {other["label"]}')
     return 0
 
 

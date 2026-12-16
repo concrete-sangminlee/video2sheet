@@ -96,6 +96,28 @@ class Meter:
         later = bar_lines[bar_lines >= after - 0.05]
         return float(later[0] if len(later) else bar_lines[-1])
 
+    def moved(self, beats: int) -> Meter:
+        """The same beats with every bar line `beats` beats later (earlier if negative)."""
+        downbeat = (self.downbeat + beats) % self.beats_per_bar
+        return Meter(self.beats, self.time_signature, downbeat, self.bpm, self.score, dict(self.details))
+
+    def compared_with(self, shown: Meter) -> str:
+        """What changes on the page if this reading is written instead of `shown`, in a few words."""
+        quarters, shown_quarters = self.bpm * float(self.beat_quarters), shown.bpm * float(shown.beat_quarters)
+        if self.time_signature != shown.time_signature or abs(np.log2(quarters / shown_quarters)) > 0.06:
+            return f"{self.time_signature} at {self.bpm:.0f} bpm"
+        # The same beat: how far the bar lines move, in beats, measured in the middle of the music.
+        bar_lines = self.beats[self.downbeat % self.beats_per_bar :: self.beats_per_bar]
+        index = float(shown.position(bar_lines[len(bar_lines) // 2])) - shown.downbeat
+        per_bar = shown.beats_per_bar
+        shift = round(2 * (index % per_bar)) / 2 % per_bar
+        later = shift if shift <= per_bar / 2 else shift - per_bar
+        if later == 0:
+            return "The same bar lines, with the beats placed differently"
+        amount = abs(later)
+        words = {0.5: "half a beat", 1: "one beat", 1.5: "one and a half beats", 2: "two beats"}
+        return f"Bar lines {words.get(amount, f'{amount:g} beats')} {'later' if later > 0 else 'earlier'}"
+
     def summary(self, first_note: float = 0.0) -> dict:
         return {
             "time_signature": self.time_signature,

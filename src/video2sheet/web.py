@@ -187,9 +187,9 @@ class Gate:
 @dataclass
 class WebJob:
     id: str
-    kind: str  # quick or make
+    kind: str  # quick, make, or again (a quick job's score written again from its notes)
     label: str  # the link, or the uploaded file's name
-    source: str
+    source: str  # the link or file; for "again", the folder of the job written again
     directory: Path
     options: dict
     status: str = "waiting"  # waiting, running, done, stopped, failed
@@ -197,6 +197,7 @@ class WebJob:
     files: dict[str, Path] = field(default_factory=dict)
     headline: str = ""
     notes: list[str] = field(default_factory=list)  # caveats and other things to know
+    others: list[dict] = field(default_factory=list)  # other placings of the beats and bar lines to offer
     error: str = ""
     created: float = field(default_factory=time.time)
 
@@ -267,7 +268,7 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
     """Do one job; fills in its files, headline and status."""
     log = job.log.append
     options = job.options
-    if job.kind == "quick":
+    if job.kind in ("quick", "again"):
         from . import pipeline
 
         choices = pipeline.Choices(
@@ -279,20 +280,23 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
             arrangement=options.get("arrangement", "piano"),
             start=options.get("start"),
             end=options.get("end"),
+            reading=options.get("reading", 0),
+            move=options.get("move", 0),
         )
-        result = pipeline.run(job.source, job.directory, choices, log=log)
+        if job.kind == "again":
+            result = pipeline.rewrite(Path(job.source), job.directory, choices, log=log)
+        else:
+            result = pipeline.run(job.source, job.directory, choices, log=log)
         summary = result.summary
         job.files = {k: v for k, v in result.files.items() if k in DOWNLOADS}
         meter = summary["meter"]
         job.label = str(summary["title"])[:100] or job.label
         job.headline = (f'{summary["score"]["measures"]} bars, {meter["time_signature"]}, '
                         f'{summary["key"]}, {meter["bpm"]:.0f} bpm, {summary["pages"]} page(s).')
+        if options.get("again"):
+            job.notes.append(f"Written again: {options['again']}.")
         job.notes.extend(_range_notes(summary["score"]))
-        if summary.get("other_meters"):
-            other = summary["other_meters"][0]
-            job.notes.append(
-                f"If the rhythm reads wrong, try time {other['time_signature']} at {other['bpm']:.0f} bpm."
-            )
+        job.others = list(summary.get("other_meters", []))
         job.status = "done"
         return
 
@@ -374,6 +378,8 @@ fieldset{border:0;padding:0;margin:0}.choice{font-weight:400;display:flex;gap:.5
 button.big,a.big{display:block;width:100%;text-align:center;font-size:1.1rem;padding:.85em;margin-top:1.1em;
 border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
 details{margin-top:1.2em}summary{cursor:pointer;color:var(--accent);font-weight:600}
+button.other{display:block;width:100%;text-align:left;margin-top:.6em;background:transparent;color:var(--accent);
+border:1px solid var(--accent)}
 """
 
 ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
@@ -520,6 +526,16 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
     parts.append("</div>")
     if "html" in job.files and not running:
         parts.append(f'<iframe src="/jobs/{job.id}/html" title="The score"></iframe>')
+    if job.status == "done" and job.others:
+        buttons = "".join(
+            f'<button name="other" value="{number}" class="other">{html.escape(other["label"])}</button>'
+            for number, other in enumerate(job.others)
+        )
+        parts.append(
+            f'<div class="card"><h2>Bar lines in the wrong place?</h2><p class="hint">Write it again with the beats '
+            f'or bar lines placed another way. It takes a few seconds; nothing is downloaded again.</p>'
+            f'<form method="post" action="/jobs/{job.id}/again">{buttons}</form></div>'
+        )
     if job.log:
         progress = html.escape("\n".join(job.log[-200:]))
         parts.append(f'<details{" open" if running else ""}><summary>Progress</summary><pre>{progress}</pre></details>')
@@ -764,17 +780,32 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/", [self._cookie("", 0)])
         if not self._signed_in():
             return self._redirect("/")
-        if path != "/jobs":
+        again = re.fullmatch(r"/jobs/([0-9a-f]{12})/again", path)
+        if path != "/jobs" and again is None:
             return self._send(HTTPStatus.NOT_FOUND, _page("Not found", "<p>Not found.</p>"))
         body = self._body()
         if body is None:
             return None
         try:
-            job = self._new_job(body)
+            job = self._new_job(body) if again is None else self._again(again.group(1), body)
             self.server.jobs.add(job)
         except ValueError as error:
             return self._send(HTTPStatus.BAD_REQUEST, self._home(str(error)))
         return self._redirect(f"/jobs/{job.id}")
+
+    def _again(self, job_id: str, body: bytes) -> WebJob:
+        """A job that writes a finished quick job's score again, with one of the other placings
+        of the beats and bar lines it offered."""
+        earlier = self.server.jobs.get(job_id)
+        form = urllib.parse.parse_qs(body.decode("utf-8", errors="replace"))
+        number = form.get("other", [""])[0]
+        offered = earlier.others if earlier and earlier.status == "done" else []
+        other = offered[int(number)] if number.isdigit() and int(number) < len(offered) else None
+        if other is None:
+            raise ValueError("That score can no longer be written again; make it again from the start.")
+        new_id = secrets.token_hex(6)
+        options = {**earlier.options, "reading": other["reading"], "move": other["move"], "again": other["label"]}
+        return WebJob(new_id, "again", earlier.label, str(earlier.directory), self.server.workdir / new_id, options)
 
     def _new_job(self, body: bytes) -> WebJob:
         from .audio import is_url

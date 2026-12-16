@@ -473,3 +473,16 @@ def test_the_agent_can_listen_for_a_violin_part(recording, tmp_path, monkeypatch
     assert not run_tool(job, "transcribe", {"model": "general", "violin": True}).is_error
     assert not run_tool(job, "transcribe", {"model": "general"}).is_error
     assert seen == [options_for("violin"), options_for("piano")]
+
+
+def test_the_agent_can_move_the_bar_lines(recording, tmp_path):
+    job = Job(source=str(recording), directory=tmp_path)
+    assert not run_tool(job, "transcribe", {"model": "general"}).is_error
+    assert not run_tool(job, "find_rhythm", {"time_signature": "4/4", "bpm": 100}).is_error
+    assert not run_tool(job, "build_score", {}).is_error
+    first = job.score.meter.first_bar_line(job.notes[0].start)
+    assert not run_tool(job, "build_score", {"move_bar_lines": 1}).is_error
+    moved = job.score.meter
+    assert moved.beats is job.meters[0].beats and moved.downbeat == (job.meters[0].downbeat + 1) % 4
+    assert moved.first_bar_line(job.notes[0].start) != first
+    assert job.settings["move_bar_lines"] == 1

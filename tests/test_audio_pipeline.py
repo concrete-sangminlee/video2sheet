@@ -9,7 +9,7 @@ from video2sheet import audio, cli, render
 from video2sheet.audio import AudioError, is_url, local_audio, parse_time
 from video2sheet.harmony import parse_key
 from video2sheet.notation import ScoreOptions, build_score
-from video2sheet.pipeline import Choices, analyze, model_for, run
+from video2sheet.pipeline import Choices, analyze, model_for, rewrite, run
 from video2sheet.rhythm import constant_meter
 from video2sheet.transcribe import transcribe, transcribe_general
 
@@ -126,13 +126,45 @@ def test_whole_job_writes_every_file(recording, tmp_path):
     assert messages
 
 
+def test_a_score_is_written_again_from_its_notes_with_other_bar_lines(recording, tmp_path, monkeypatch):
+    first = run(str(recording), tmp_path / "first", Choices(model="general", time_signature="4/4", bpm=100))
+    others = first.summary["other_meters"]
+    assert others and len({o["label"] for o in others}) == len(others)
+    later = next(o for o in others if o["label"] == "Bar lines one beat later")
+
+    def no_listening(*args, **kwargs):
+        raise AssertionError("the audio must not be fetched or transcribed again")
+
+    monkeypatch.setattr("video2sheet.pipeline.transcribe", no_listening)
+    monkeypatch.setattr("video2sheet.pipeline.audio_module.get_audio", no_listening)
+    choices = Choices(time_signature="4/4", bpm=100, reading=later["reading"], move=later["move"])
+    again = rewrite(first.directory, tmp_path / "again", choices)
+    assert again.summary["title"] == first.summary["title"] and again.files["pdf"].stat().st_size > 0
+    assert again.summary["meter"]["first_bar_line_s"] == pytest.approx(later["first_bar_line_s"])
+    assert again.summary["meter"]["first_bar_line_s"] != first.summary["meter"]["first_bar_line_s"]
+    assert (tmp_path / "again" / "notes.json").read_text() == (tmp_path / "first" / "notes.json").read_text()
+    back = next(o for o in again.summary["other_meters"] if o["label"] == "Bar lines one beat earlier")
+    assert back["first_bar_line_s"] == pytest.approx(first.summary["meter"]["first_bar_line_s"], abs=0.08)
+    with pytest.raises(ValueError, match="readings"):
+        rewrite(first.directory, tmp_path / "bad", Choices(time_signature="4/4", bpm=100, reading=9))
+    with pytest.raises(ValueError, match="make it again"):
+        rewrite(tmp_path / "missing", tmp_path / "bad", Choices())
+
+
 def test_command_line(recording, tmp_path, capsys):
     code = cli.main(
         ["quick", str(recording), "-o", str(tmp_path / "cli"), "--model", "general", "--time", "4/4", "--bpm", "100"]
     )
     assert code == 0
-    assert "4/4" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "4/4" in out and "Bar lines one beat later" in out
     assert (tmp_path / "cli" / "score.pdf").exists()
+    first = json.loads((tmp_path / "cli" / "summary.json").read_text())["meter"]
+    code = cli.main(["quick", str(recording), "-o", str(tmp_path / "moved"), "--model", "general", "--time", "4/4",
+                     "--bpm", "100", "--move-bars", "-1"])
+    assert code == 0
+    moved = json.loads((tmp_path / "moved" / "summary.json").read_text())["meter"]
+    assert moved["first_bar_line_s"] != first["first_bar_line_s"] and moved["move"] == -1
     assert cli.main(["quick", str(tmp_path / "missing.wav")]) == 1
     assert "no file" in capsys.readouterr().err
 

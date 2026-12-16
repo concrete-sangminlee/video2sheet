@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import audio as audio_module
 from . import notation, render
 from .harmony import Key, estimate_keys, parse_key
-from .notes import Note, save_notes, summarize_notes, write_midi
+from .notes import Note, load_notes, save_notes, summarize_notes, write_midi
 from .rhythm import METERS, Meter, estimate_meters
 from .transcribe import options_for, transcribe
+
+READINGS = 5  # how many readings of the rhythm are considered
+OTHERS = 5  # how many other ways to place the beats and bar lines are offered
 
 
 @dataclass
@@ -33,6 +37,8 @@ class Choices:
     cookies_from_browser: str | None = None
     cookies: str | None = None
     max_minutes: float = audio_module.MAX_MINUTES
+    reading: int = 0  # which reading of the rhythm to write: 0 is the best, 1 the next...
+    move: int = 0  # then move every bar line this many beats later (earlier if negative)
 
 
 @dataclass
@@ -109,12 +115,60 @@ def run(source: str, directory: Path, choices: Choices | None = None, log=lambda
     write_midi(notes, directory / "performance.mid")
 
     log(f"Found {len(notes)} notes with the {model} model. Working out the beat and key...")
+    heard = {"title": title, "uploader": info.uploader, "source": info.url, "model": model}
+    return _write(notes, heard, directory, choices, log)
+
+
+def rewrite(previous: Path, directory: Path, choices: Choices, log=lambda message: None) -> Result:
+    """Write the score of an earlier `run` again from the notes it heard, with other choices
+    (another reading of the rhythm, a key, a time signature): nothing is downloaded or
+    listened to again, so it takes seconds."""
+    try:
+        summary = json.loads((previous / "summary.json").read_text(encoding="utf-8"))
+        notes = load_notes(previous / "notes.json")
+    except (OSError, ValueError) as error:
+        raise ValueError("The notes of that score are gone; make it again from the start.") from error
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in ("notes.json", "performance.mid"):
+        if (previous / name).is_file() and previous.resolve() != directory.resolve():
+            shutil.copyfile(previous / name, directory / name)
+    heard = {key: summary.get(key) for key in ("title", "uploader", "source", "model")}
+    if choices.title:
+        heard["title"] = choices.title
+    log(f"Writing the score again from the {len(notes)} notes heard before...")
+    return _write(notes, heard, directory, choices, log)
+
+
+def other_readings(readings: list[Meter], reading: int, move: int, first_note: float) -> list[dict]:
+    """Other ways to place the beats and bar lines than reading `reading` moved by `move` beats,
+    most likely first, each with what would change on the page ("Bar lines one beat later"):
+    the next two readings, the same beats with the bar lines moved, then the rest."""
+    shown = readings[reading].moved(move)
+    ranked = [(index, 0) for index in range(len(readings)) if index != reading]
+    moved_lines = [(reading, (move + step) % shown.beats_per_bar) for step in range(1, shown.beats_per_bar)]
+    candidates = ranked[:2] + moved_lines + ranked[2:]
+    others: list[dict] = []
+    for index, moved in candidates:
+        other = readings[index].moved(moved)
+        label = other.compared_with(shown)
+        if label in [o["label"] for o in others] or label.startswith("The same bar lines"):
+            continue
+        others.append({"reading": index, "move": moved, "label": label, **other.summary(first_note)})
+    return others[:OTHERS]
+
+
+def _write(notes: list[Note], heard: dict, directory: Path, choices: Choices, log) -> Result:
+    """Rank the readings of the rhythm, and write and engrave the score with the chosen one."""
     analysis = analyze(notes, choices.time_signature, choices.bpm)
-    meter = analysis.meters[0]
+    readings = analysis.meters[:READINGS]
+    if not 0 <= choices.reading < len(readings):
+        raise ValueError(f"There are only {len(readings)} readings of the rhythm to choose from.")
+    meter = readings[choices.reading].moved(choices.move)
     key = parse_key(choices.key) if choices.key else analysis.keys[0][0]
 
     log(f"Writing the score: {meter.time_signature}, {key.name}, {meter.bpm:.0f} beats per minute...")
-    subtitle = f"{info.uploader} · transcribed by video2sheet" if info.uploader else "Transcribed by video2sheet"
+    title, uploader = heard["title"], heard.get("uploader")
+    subtitle = f"{uploader} · transcribed by video2sheet" if uploader else "Transcribed by video2sheet"
     options = notation.ScoreOptions(
         title=title,
         composer=subtitle,
@@ -130,12 +184,10 @@ def run(source: str, directory: Path, choices: Choices | None = None, log=lambda
     files["performance_midi"] = directory / "performance.mid"
 
     summary = {
-        "title": title,
-        "source": info.url,
-        "model": model,
+        **heard,
         "notes": summarize_notes(notes),
-        "meter": meter.summary(notes[0].start),
-        "other_meters": [m.summary(notes[0].start) for m in analysis.meters[1:4]],
+        "meter": {"reading": choices.reading, "move": choices.move, **meter.summary(notes[0].start)},
+        "other_meters": other_readings(readings, choices.reading, choices.move, notes[0].start),
         "key": key.name,
         "other_keys": [f"{k.name} ({score_:.2f})" for k, score_ in analysis.keys[1:3]],
         "score": score.stats,
