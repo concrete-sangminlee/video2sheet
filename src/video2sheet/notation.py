@@ -22,6 +22,9 @@ from .rhythm import METERS, Meter
 _SLOTS_PER_QUARTER = {"8th": 2, "16th": 4, "32nd": 8}
 _NOTE_VALUES = [Fraction(4), Fraction(2), Fraction(1), Fraction(1, 2), Fraction(1, 4), Fraction(1, 8)]
 _FINEST = Fraction(1, 8)  # a 32nd note, in quarter notes
+_HALFWAY_ROUNDS = 25  # rounds of fitting how often attacks sit halfway between two grid points, and how they waver
+_HALFWAY_FLOOR = 0.02  # least spread of an attack about its grid point, as a share of the coarser grid's step
+_HALFWAY_FEWEST = 8  # attacks needed to fit them; with fewer, each goes to its nearest grid point
 VIOLIN_RANGE = (55, 100)  # G3, the open G string, to E7
 _VIOLIN_PROGRAM = 40  # General MIDI
 
@@ -280,6 +283,33 @@ def _cut_bar(
 # ---------------------------------------------------------------------------
 
 
+def _halfway_odds(places: np.ndarray) -> tuple[float, float] | None:
+    """How often attacks sit halfway between two points of the coarser grid (an odd sixteenth
+    between two eighths), and how far they waver about where they sit, in steps of that grid:
+    each attack is taken to be on a point or halfway, with the same spread, and the two are
+    fitted to the attacks. A player's timing wavers, so an eighth played a little late lands
+    near a sixteenth; where the music has few sixteenths and the timing wavers widely, an
+    attack is written halfway only close to it. None when there are too few attacks."""
+    places = places - np.floor(places)
+    if len(places) < _HALFWAY_FEWEST:
+        return None
+    on, half = np.minimum(places, 1 - places), np.abs(places - 0.5)
+    share, spread = 0.25, 0.1
+    for _ in range(_HALFWAY_ROUNDS):
+        odds = np.log(share / (1 - share)) + (on**2 - half**2) / (2 * spread**2)
+        weight = 1 / (1 + np.exp(-np.clip(odds, -50, 50)))
+        share = float(np.clip(weight.mean(), 1e-3, 1 - 1e-3))
+        spread = max(_HALFWAY_FLOOR, float(np.sqrt(np.mean(weight * half**2 + (1 - weight) * on**2))))
+    return share, spread
+
+
+def _sits_halfway(place: float, share: float, spread: float) -> bool:
+    """Whether an attack at `place` (0 to 1 between two points of the coarser grid) is more
+    likely halfway than on a point, given how often attacks sit halfway and how they waver."""
+    on, half = min(place, 1 - place), abs(place - 0.5)
+    return float(np.log(share / (1 - share))) + (on**2 - half**2) / (2 * spread**2) > 0
+
+
 def _quantize(
     notes: list[Note], meter: Meter, options: ScoreOptions
 ) -> tuple[list[tuple[Fraction, Fraction, Note]], dict]:
@@ -308,9 +338,17 @@ def _quantize(
             if len(np.unique(triple_slot)) >= 2 and duple_rms > 0.035 and triple_rms < 0.6 * duple_rms:
                 triplet_beats.add(int(index))
 
+    even = np.array([i not in triplet_beats for i in beat_of], dtype=bool)
+    halfway = _halfway_odds(offset[even] * (slots // 2)) if slots % 2 == 0 else None
+
     def snap(position: float, index: int) -> Fraction:
         divisions = 3 if index in triplet_beats else slots
-        return Fraction(index) + Fraction(int(round((position - index) * divisions)), divisions)
+        step = int(round((position - index) * divisions))
+        if halfway is not None and divisions == slots and step % 2:
+            coarse = (position - index) * (slots // 2)
+            if not _sits_halfway(coarse - np.floor(coarse), *halfway):
+                step = 2 * int(round(coarse))
+        return Fraction(index) + Fraction(step, divisions)
 
     quantized = []
     errors = []

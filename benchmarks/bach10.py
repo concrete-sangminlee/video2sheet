@@ -15,6 +15,8 @@ the page does when that is all that is chosen:
   found   share of the violin's notes written with the right pitch where they are played
           (the written place, turned back into time by the beats found, within 150 ms)
   extra   share of the written notes that are not the violin's
+  rhythm  share of two violin notes in a row, both found, written as far apart as the score
+          has them (in beats; a beat followed at twice or half the speed is taken as it comes)
   bars    F-measure of the bar lines with the time signature given (within 150 ms); chorales
           hold the end of each line (a fermata), which the beat has to wait through
   tap     the same for the best of the other placings the page offers under the score
@@ -33,6 +35,7 @@ and reported by default.
 from __future__ import annotations
 
 import argparse
+import itertools
 import sys
 from pathlib import Path
 
@@ -72,6 +75,15 @@ def violin_notes(folder: Path) -> list[Note]:
             for a, b, p in zip(starts, ends, rows[:, 2], strict=True)]
 
 
+def score_places(folder: Path) -> np.ndarray:
+    """Where each of the violin's notes (in the order played) stands in the score, in beats."""
+    import pretty_midi
+
+    beats = np.array(pretty_midi.PrettyMIDI(str(folder / f"{folder.name}.mid")).get_beats())
+    places = np.interp(_violin_rows(folder)[:, 1] / 1000, beats, np.arange(len(beats)))
+    return np.round(places * 24) / 24
+
+
 def true_bar_lines(folder: Path) -> tuple[str, np.ndarray]:
     """The time signature, and the bar lines in the recording: the score's bar lines, carried
     into the performance through the violin's notes (each is aligned to its place in the score)."""
@@ -101,18 +113,44 @@ def written_line(score: notation.WrittenScore) -> list[tuple[float, int]]:
             for e in score.staves[0] for pitch in e.pitches]
 
 
-def line_scores(score: notation.WrittenScore, played: list[Note]) -> tuple[float, float]:
-    """found and extra: one written note per played note, same pitch, near the same time."""
-    written = written_line(score)
+def written_beats(score: notation.WrittenScore) -> list[float]:
+    """Where each note of written_line stands in the written score, in beats."""
+    return [float(e.start / score.meter.beat_quarters) for e in score.staves[0] for _ in e.pitches]
+
+
+def matched(written: list[tuple[float, int]], played: list[Note]) -> list[int | None]:
+    """For each played note, the written note that stands for it (same pitch, near the same
+    time, each used once), or None."""
     used: set[int] = set()
-    found = 0
+    found: list[int | None] = []
     for p in played:
         near = [i for i, (t, pitch) in enumerate(written)
                 if i not in used and pitch == p.pitch and abs(t - p.start) <= WRITTEN_WITHIN]
+        found.append(min(near, key=lambda i: abs(written[i][0] - p.start)) if near else None)
         if near:
-            used.add(min(near, key=lambda i: abs(written[i][0] - p.start)))
-            found += 1
-    return found / len(played), 1 - len(used) / max(1, len(written))
+            used.add(found[-1])
+    return found
+
+
+def line_scores(score: notation.WrittenScore, played: list[Note]) -> tuple[float, float]:
+    """found and extra: one written note per played note, same pitch, near the same time."""
+    written = written_line(score)
+    found = [i for i in matched(written, played) if i is not None]
+    return len(found) / len(played), 1 - len(found) / max(1, len(written))
+
+
+def rhythm(score: notation.WrittenScore, played: list[Note], places: np.ndarray) -> float:
+    """Of two played notes in a row that are both found, the share written as far apart as the
+    score has them, at the speed the beat was followed (the nearest power of two)."""
+    written = written_beats(score)
+    found = matched(written_line(score), played)
+    pairs = [(places[k + 1] - places[k], written[b] - written[a])
+             for k, (a, b) in enumerate(itertools.pairwise(found)) if a is not None and b is not None]
+    ratios = [w / t for t, w in pairs if t > 0 and w > 0]
+    if not ratios:
+        return 0.0
+    level = 2.0 ** round(float(np.log2(np.median(ratios))))
+    return float(np.mean([abs(w - t * level) < 1e-6 for t, w in pairs]))
 
 
 def bar_f(meter: Meter, truth: np.ndarray) -> float:
@@ -179,6 +217,7 @@ def main() -> None:
         key = estimate_keys(notes)[0][0]
         score = notation.build_score(notes, meter, key, notation.ScoreOptions(arrangement="violin"))
         found, extra = line_scores(score, played)
+        steady = rhythm(score, played, score_places(folder))
         offered = [meter] + [readings[o["reading"]].moved(o["move"])
                              for o in other_readings(readings, 0, 0, notes[0].start)]
         placed = max(offered, key=lambda m: bar_f(m, bar_lines))
@@ -187,16 +226,17 @@ def main() -> None:
             alone = bar_f(estimate_meters(notes)[0], bar_lines)
         except ValueError:  # no steady beat found at all
             alone = 0.0
-        rows.append((heard(notes, played), found, extra, bar_f(meter, bar_lines), tap,
+        rows.append((heard(notes, played), found, extra, steady, bar_f(meter, bar_lines), tap,
                      fixed(placed, notes, bar_lines), alone))
         print(f"{folder.name:30s} heard {rows[-1][0]:.2f}  found {found:.2f}  extra {extra:.2f}  "
-              f"bars {rows[-1][3]:.2f}  tap {tap:.2f}  fixed {rows[-1][5]:.2f}  alone {alone:.2f}")
+              f"rhythm {steady:.2f}  bars {rows[-1][4]:.2f}  tap {tap:.2f}  fixed {rows[-1][6]:.2f}  "
+              f"alone {alone:.2f}")
 
     means = np.mean(rows, axis=0)
     title = ("violin alone" if args.solo else "violin with three winds") + (", in a room" if args.room else "")
     print(f"\n{title} ({args.half}, {len(rows)} pieces): heard {means[0]:.3f}   found {means[1]:.3f}   "
-          f"extra {means[2]:.3f}   bars {means[3]:.3f}   tap {means[4]:.3f}   fixed {means[5]:.3f}   "
-          f"alone {means[6]:.3f}")
+          f"extra {means[2]:.3f}   rhythm {means[3]:.3f}   bars {means[4]:.3f}   tap {means[5]:.3f}   "
+          f"fixed {means[6]:.3f}   alone {means[7]:.3f}")
 
 
 if __name__ == "__main__":
