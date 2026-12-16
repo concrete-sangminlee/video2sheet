@@ -133,7 +133,7 @@ fermata), the held note is counted as if in time, and every bar line after it is
 step; with a piano or a steadier tempo they come out much better (above), but rubato does
 the same on a smaller scale. No placing of the whole piece mends that, so the page also
 moves the bar lines from a given bar on, leaving out the beats the held note was counted
-with: two such moves, where a reader sees the bars go wrong, take the bar lines from 0.47
+with and marking that note with a fermata: two such moves, where a reader sees the bars go wrong, take the bar lines from 0.47
 to 0.65 with the winds and from 0.36 to 0.55 alone (last column). Leaving those beats out
 without being asked was tried and dropped: telling a fermata from a written long note
 took assuming that the phrases end on the same beat each time, as a hymn's do, and even
@@ -328,7 +328,8 @@ you know it, more options folded away, and the finished scores. If the bar lines
 under it writes it again from the same notes with the beats or bar lines placed another
 way, in a few seconds. If they are right at first and go out of step later (often after a
 long held note), give the bar where that starts and how far to move them ("From bar 12:
-two beats later"); each line of the score starts with the number of its first bar. The scores stay listed when the page is restarted (they are kept
+two beats later"); each line of the score starts with the number of its first bar. The
+held note is then written at its length in the bar with a fermata over it. The scores stay listed when the page is restarted (they are kept
 in `--workdir`, without the audio, which is deleted once a score is written). It fits a
 phone's screen and can be added to its home screen.
 Nothing works until the password is entered. Wrong passwords lock the door for a while,

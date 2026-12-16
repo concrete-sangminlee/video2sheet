@@ -591,6 +591,33 @@ def _first_bar(staves: list[list[Event]], meter: Meter) -> Fraction:
     return downbeat + ((first - downbeat) // bar) * bar
 
 
+def _fermatas(staff_bars: list[list[Segment]], origin: Fraction, meter: Meter) -> set[tuple[int, int]]:
+    """(bar, segment) of each note held through beats left out of the count (`Meter.held`):
+    the note sounding there, or else the last one struck before it, at the end of its ties."""
+    if not meter.held:
+        return set()
+    bar = meter.beats_per_bar * meter.beat_quarters
+    laid = [
+        (index, place, float(origin + index * bar + segment.start), segment)
+        for index, segments in enumerate(staff_bars)
+        for place, segment in enumerate(segments)
+    ]
+    marks = set()
+    for time in meter.held:
+        where = float(meter.position(time)) * float(meter.beat_quarters)
+        chosen = None
+        for number, (_, _, start, segment) in enumerate(laid):
+            if start > where:
+                break
+            if segment.pitches:
+                chosen = number
+        while chosen is not None and laid[chosen][3].tie_to_next and chosen + 1 < len(laid):
+            chosen += 1
+        if chosen is not None:
+            marks.add(laid[chosen][:2])
+    return marks
+
+
 def _bars(events: list[Event], origin: Fraction, pickup: Fraction, count: int, meter: Meter) -> list[list[Segment]]:
     """Lay one staff's events into bars, filling silences with rests."""
     bar = meter.beats_per_bar * meter.beat_quarters
@@ -729,7 +756,7 @@ def _clef_for(events: list[Event], default_treble: bool) -> str:
 def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions | None = None) -> WrittenScore:
     """Write the notes out as sheet music under the given meter and key."""
     options = options if options is not None else ScoreOptions()
-    from music21 import chord, clef, duration, layout, metadata, note, pitch, stream, tempo, tie
+    from music21 import chord, clef, duration, expressions, layout, metadata, note, pitch, stream, tempo, tie
     from music21 import key as m21key
     from music21 import meter as m21meter
 
@@ -767,7 +794,10 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
     score.metadata.composer = options.composer or " "
     parts = []
     ties = 0
+    fermatas = 0
     for staff_index, staff_bars in enumerate(bars):
+        held = _fermatas(staff_bars, origin, meter)
+        fermatas += len(held)
         part = stream.PartStaff() if len(bars) > 1 else stream.Part()
         part.partName = "Piano" if len(bars) > 1 else ("Violin" if options.arrangement == "violin" else "Melody")
         for index, segments in enumerate(staff_bars):
@@ -794,7 +824,7 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
                 # Two voices share the bar: stems up for the upper one, down for the lower.
                 layers = [(segments, stream.Voice(id="1"), "up"), (lower, stream.Voice(id="2"), "down")]
             for voice_segments, container, stem in layers:
-                for segment in voice_segments:
+                for place, segment in enumerate(voice_segments):
                     if not segment.pitches:
                         element = note.Rest()
                     elif len(segment.pitches) == 1:
@@ -812,6 +842,10 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
                             ties += 1
                         elif segment.tie_from_previous:
                             element.tie = tie.Tie("stop")
+                        if voice_segments is segments and (index, place) in held:
+                            mark = expressions.Fermata()
+                            mark.type, mark.placement = "upright", "above"  # over the staff, as parts print it
+                            element.expressions.append(mark)
                     container.insert(float(segment.start - shift), element)
                 if container is not measure:
                     measure.insert(0, container)
@@ -830,6 +864,7 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
             "measures": count,
             "pickup_quarters": float(pickup),
             "ties": ties,
+            "fermatas": fermatas,
             "bars_with_two_voices": sum(1 for staff in second for b in staff if b is not None),
             "attacks_on_the_beat": round(sum(1 for s in starts if s % beat == 0) / len(starts), 2),
             "attacks_on_bar_starts": round(sum(1 for s in starts if s % bar == 0) / len(starts), 2),

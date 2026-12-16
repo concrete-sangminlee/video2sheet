@@ -61,6 +61,7 @@ class Meter:
     bpm: float  # beats per minute, for the beat of this time signature
     score: float = 0.0
     details: dict = field(default_factory=dict)
+    held: tuple[float, ...] = ()  # times of beats left out because a note was held through them (fermatas)
 
     @property
     def beats_per_bar(self) -> int:
@@ -88,7 +89,7 @@ class Meter:
                 f"{time_signature} has a different beat pattern than {self.time_signature}; "
                 "estimate the meter again with that time signature instead."
             )
-        return Meter(self.beats, time_signature, self.downbeat, self.bpm, self.score, dict(self.details))
+        return replace(self, time_signature=time_signature, details=dict(self.details))
 
     def first_bar_line(self, after: float = 0.0) -> float:
         """Time of the first bar line at or just before `after` seconds (the music's first note)."""
@@ -99,7 +100,7 @@ class Meter:
     def moved(self, beats: int) -> Meter:
         """The same beats with every bar line `beats` beats later (earlier if negative)."""
         downbeat = (self.downbeat + beats) % self.beats_per_bar
-        return Meter(self.beats, self.time_signature, downbeat, self.bpm, self.score, dict(self.details))
+        return replace(self, downbeat=downbeat, details=dict(self.details))
 
     def realigned(self, at: float, beats: int, struck: np.ndarray) -> Meter:
         """The bar line nearest `at` seconds and every one after it moved `beats` beats later
@@ -108,8 +109,8 @@ class Meter:
         A note held past its time (a fermata, a long breath) is counted as if in time, and from
         there on every bar line is out of step. Moving them later leaves out beats of the bar
         before, those farthest from any note struck (`struck`, in seconds): the beats the held
-        note was counted with. Moving them earlier adds a beat in the middle of the emptiest
-        beats of that bar instead."""
+        note was counted with, kept in `held` so that the note is marked with a fermata.
+        Moving them earlier adds a beat in the middle of the emptiest beats of that bar instead."""
         per_bar = self.beats_per_bar
         if not 0 < abs(beats) < per_bar:
             limit = "1 beat" if per_bar == 2 else f"1 to {per_bar - 1} beats"
@@ -130,14 +131,17 @@ class Meter:
             window = np.arange(line - per_bar + 1, line + 1)  # after the bar line before, up to this one
             empty = emptiness(times[window], np.gradient(times)[window])
             order = sorted(range(len(window)), key=lambda i: (-empty[i], -i))
-            new_times = np.delete(times, window[order[:beats]])
+            left_out = window[order[:beats]]
+            new_times = np.delete(times, left_out)
+            held = tuple(sorted({*self.held, *(float(t) for t in times[left_out])}))
         else:
             starts = np.arange(line - per_bar, line)  # the beats of the bar before, as spans to the next beat
             middles = (times[starts] + times[starts + 1]) / 2
             empty = emptiness(middles, times[starts + 1] - times[starts])
             order = sorted(range(len(starts)), key=lambda i: (-empty[i], -i))
             new_times = np.sort(np.concatenate([times, middles[order[:-beats]]]))
-        return Meter(new_times, self.time_signature, self.downbeat % per_bar, self.bpm, self.score, dict(self.details))
+            held = self.held
+        return replace(self, beats=new_times, downbeat=self.downbeat % per_bar, details=dict(self.details), held=held)
 
     def compared_with(self, shown: Meter) -> str:
         """What changes on the page if this reading is written instead of `shown`, in a few words."""

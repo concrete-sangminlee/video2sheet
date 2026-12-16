@@ -9,7 +9,7 @@ from video2sheet import notation
 from video2sheet.harmony import Key, estimate_keys, parse_key
 from video2sheet.notation import ScoreOptions, build_score, metric_units, split_span
 from video2sheet.notes import Note
-from video2sheet.rhythm import METERS, constant_meter
+from video2sheet.rhythm import METERS, Meter, constant_meter
 
 
 def spans(start, end, time_signature, rest=False):
@@ -343,3 +343,20 @@ def test_each_written_bar_knows_its_place_in_the_recording(name, first_number):
     lines = meter.beats[meter.downbeat % meter.beats_per_bar :: meter.beats_per_bar]
     assert all(np.min(np.abs(lines - at)) < 1e-6 for _, at in starts)
     assert np.allclose(np.diff([at for _, at in starts]), meter.beats_per_bar * 60 / meter.bpm)
+
+
+def test_a_note_held_through_beats_left_out_has_a_fermata(tmp_path):
+    from music21.expressions import Fermata
+
+    beats = np.arange(0.0, 20.0)  # 4/4 at 60 bpm; beat 3 of bar 2 (6 s) held until 9 s
+    notes = [Note(t, t + 0.95, 67, 80) for t in beats[:-2] if not 6 <= t < 9] + [Note(6.0, 8.95, 72, 80)]
+    meter = Meter(beats, "4/4", 0, 60.0)
+    options = ScoreOptions(arrangement="violin")
+    assert build_score(notes, meter, parse_key("C major"), options).stats["fermatas"] == 0
+    realigned = meter.realigned(8.0, 2, np.array([n.start for n in notes]))
+    assert realigned.held == (7.0, 8.0) and realigned.moved(1).held == realigned.held
+    score = build_score(notes, realigned, parse_key("C major"), options)
+    marked = [n for n in score.stream.recurse().notes if any(isinstance(e, Fermata) for e in n.expressions)]
+    assert score.stats["fermatas"] == 1 and [n.pitch.midi for n in marked] == [72]
+    assert marked[0].duration.quarterLength == 1  # written as the quarter it is; the fermata holds it
+    assert "<fermata" in score.write_musicxml(tmp_path / "score.musicxml").read_text()
