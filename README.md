@@ -92,6 +92,10 @@ piano's bass and chords carry the beat. Under the score, the page offers other p
 of the beats and bar lines ("Bar lines one beat later") to write it again from in a few
 seconds; across these four sets, one of them puts the bar lines right in 7 of the 11
 times they land wrong with the meter given (all 4 with the piano, 3 of the 7 alone).
+The time signature alone, which the page asks for next to the instrument, already helps
+a violin alone: its bar lines come out right in 3 of the 11 pieces, and in 4 more with
+one tap, against 1 and 2 more when nothing is given (in a room: 4 and 3 more, against 1
+and 3 more).
 
 In a room the reverb blurs where notes start: 6 (alone) to 12 (with piano) more in a
 hundred of the melody's notes are missed, and the piano's echo gets into the violin part
@@ -273,8 +277,8 @@ video2sheet serve
 
 The first command asks for a password of your choosing, without showing it or keeping it
 in your shell's history. The second serves http://localhost:8000: a form for a link or an
-audio file, what to write it for (violin, piano or the melody), more options folded away,
-and the finished scores. If the bar lines of a quick score are in the wrong place, a tap
+audio file, what to write it for (violin, piano or the melody) and the time signature if
+you know it, more options folded away, and the finished scores. If the bar lines of a quick score are in the wrong place, a tap
 under it writes it again from the same notes with the beats or bar lines placed another
 way, in a few seconds. The scores stay listed when the page is restarted (they are kept
 in `--workdir`, without the audio, which is deleted once a score is written). It fits a

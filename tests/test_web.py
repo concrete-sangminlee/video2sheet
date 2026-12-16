@@ -124,6 +124,8 @@ def test_the_page_writes_for_the_chosen_instrument(server, monkeypatch):
     cookie = sign_in(server)
     page = call(server, "GET", "/", cookie=cookie)[2]
     assert b'<option value="violin" selected>' in page
+    # The time signature is asked next to the instrument, not folded away with the other options.
+    assert page.count(b'name="time_signature"') == 1 and page.index(b'name="time_signature"') < page.index(b"<details>")
     seen = {}
     monkeypatch.setattr(web, "run_job", lambda job, limit: seen.update(job.options))
     body, headers = multipart({"link": "https://youtu.be/abc", "instrument": "violin"})
