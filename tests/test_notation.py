@@ -258,6 +258,19 @@ def test_a_violin_part_keeps_its_held_note_over_the_accompaniment():
     assert [e.pitches for e in staves[0]] == [(79,), (67,), (81,)]
 
 
+def test_the_accompaniment_does_not_fill_the_violins_short_rests():
+    """While the violin rests for half a beat, the top of the piano's arpeggio is not the violin;
+    a violin alone dipping an octave for a moment (a string crossing) is."""
+    violin = [Note(0.0, 0.45, 76, 100), Note(0.75, 1.2, 72, 100), Note(1.25, 1.95, 74, 100)]
+    dip = Note(0.5, 0.74, 57, 70)  # A3, the top of the arpeggio, while the violin rests
+    piano = [Note(0.0, 1.9, 45, 70), Note(0.25, 1.9, 52, 70), dip]
+    meter = constant_meter(violin, 120, "4/4", 0.0)
+    staves, _ = notation.arrange(violin + piano, meter, ScoreOptions(arrangement="violin"))
+    assert [e.pitches for e in staves[0]] == [(76,), (72,), (74,)]
+    staves, _ = notation.arrange([*violin, dip], meter, ScoreOptions(arrangement="violin"))
+    assert [e.pitches for e in staves[0]] == [(76,), (57,), (72,), (74,)]
+
+
 def test_pages_engrave_in_any_thread(tmp_path):
     """The web page engraves in its job thread; the fonts must be found there and after."""
     import threading

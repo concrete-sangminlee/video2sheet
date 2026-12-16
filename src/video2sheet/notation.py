@@ -546,7 +546,7 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
                 for (start, members), threshold in zip(ordered, thresholds, strict=True)
             ]
             source = [(start, members) for start, members in reach if members] or source
-            top = _skyline(source, part)
+            top = _without_dips(_skyline(source, part), ordered, meter.beat_quarters)
         else:
             top = [(start, [max(members, key=lambda m: m[1].pitch)]) for start, members in source]
         if options.arrangement == "violin":
@@ -621,6 +621,26 @@ def _skyline(onsets: list[tuple[Fraction, list]], part: Fraction) -> list[tuple[
                 continue
         line.append((start, [top]))
     return line
+
+
+def _without_dips(
+    line: list[tuple[Fraction, list]], onsets: list[tuple[Fraction, list]], beat: Fraction
+) -> list[tuple[Fraction, list]]:
+    """Leave out the accompaniment's notes that the line picked up while the violin rested: a
+    short note (half a beat at most) an octave or more below the note before it, and below the
+    one after, where notes outside the line are played within a beat of it. A solo line's
+    string crossings have nothing played around them, so they stay."""
+    chosen = {id(members[0][1]) for _, members in line}
+    others = [start for start, members in onsets if any(id(n) not in chosen for _, n in members)]
+    kept = []
+    for index, (start, members) in enumerate(line):
+        end, note = members[0]
+        if 0 < index < len(line) - 1 and end - start <= beat / 2:
+            before, after = line[index - 1][1][0][1].pitch, line[index + 1][1][0][1].pitch
+            if before - note.pitch >= 12 and after - note.pitch >= 3 and any(abs(o - start) <= beat for o in others):
+                continue
+        kept.append((start, members))
+    return kept
 
 
 def _into_violin_range(line: list[tuple[Fraction, list]]) -> tuple[list[tuple[Fraction, list]], int, int]:
