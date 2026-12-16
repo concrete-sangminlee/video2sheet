@@ -274,3 +274,33 @@ def test_a_held_violin_note_is_split_only_by_a_clear_attack_under_an_accompanime
     assert starts(accompanied=False, height=0.76) == [10, 80]
     assert starts(accompanied=True, height=0.76) == [10]
     assert starts(accompanied=True, height=0.85) == [10, 80]
+
+
+def test_a_violin_note_heard_late_in_a_room_starts_at_its_faint_attack():
+    """In a room a bow's soft attack under a piano chord is only half heard, and the note's
+    sound grows strong a tenth of a second later. On a violin the note starts at that faint
+    attack, though never inside an earlier note on the same pitch; a piano's note is left
+    where its sound is."""
+    import numpy as np
+
+    from video2sheet.transcribe import MIDI_OFFSET, N_PITCHES, decode_notes, options_for
+
+    a = 74 - MIDI_OFFSET
+
+    def found(part: str, earlier_note: bool = False) -> list[tuple[int, float]]:
+        frames = np.full((200, N_PITCHES), 0.02)
+        onsets = np.full((200, N_PITCHES), 0.05)
+        frames[57:69, a] = np.linspace(0.1, 0.29, 12)  # the sound builds up after a faint attack
+        frames[69:150, a] = 0.6
+        onsets[57, a] = 0.3
+        if earlier_note:  # one that is still sounding at that attack
+            frames[20:58, a] = 0.8
+            onsets[20, a] = 0.9
+        notes = decode_notes(frames, onsets, options_for(part))
+        return sorted((start, round(amplitude, 3)) for start, _, pitch, amplitude in notes if pitch == 74)
+
+    violin, piano = found("violin"), found("piano")
+    assert [start for start, _ in piano] == [69]
+    assert [start for start, _ in violin] == [57]
+    assert violin[0][1] == piano[0][1]  # how sure the note is still comes from its sound
+    assert [start for start, _ in found("violin", earlier_note=True)] == [20, 69]

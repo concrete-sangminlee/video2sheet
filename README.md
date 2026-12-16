@@ -79,34 +79,43 @@ the Opus audio coding a video site stores:
 
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
-| violin with piano | 87% | 93% | 2% | 89% | 8 / 11 |
-| violin alone | 90% | 89% | 5% | 88% | 6 / 11 |
-| violin with piano, in a room | 75% | 80% | 16% | 77% | 8 / 11 |
-| violin alone, in a room | 84% | 81% | 5% | 76% | 5 / 11 |
+| violin with piano | 90% | 94% | 2% | 89% | 8 / 11 |
+| violin alone | 92% | 90% | 4% | 89% | 7 / 11 |
+| violin with piano, in a room | 82% | 85% | 10% | 79% | 8 / 11 |
+| violin alone, in a room | 84% | 86% | 2% | 79% | 6 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
 single-line evidence above. Its bar lines usually still need `--time` and `--bpm`, and
 even then they land in the wrong place in 2 of the 11 pieces (4 of 11, and 4 readable
-unaided, with the piano's evidence), and in 5 of the 11 in a room. With a piano, the
+unaided, with the piano's evidence), and in 4 of the 11 in a room. With a piano, the
 piano's bass and chords carry the beat. Under the score, the page offers other placings
 of the beats and bar lines ("Bar lines one beat later") to write it again from in a few
-seconds; across these four sets, one of them puts the bar lines right in 7 of the 11
-times they land wrong with the meter given (all 4 with the piano, 3 of the 7 alone).
+seconds; across these four sets, one of them puts the bar lines right in 5 of the 10
+times they land wrong with the meter given (3 of the 4 with the piano, 2 of the 6 alone).
 The time signature alone, which the page asks for next to the instrument, already helps
-a violin alone: its bar lines come out right in 3 of the 11 pieces, and in 4 more with
-one tap, against 1 and 2 more when nothing is given (in a room: 4 and 3 more, against 1
+a violin alone: its bar lines come out right in 4 of the 11 pieces, and in 3 more with
+one tap, against 2 and 2 more when nothing is given (in a room: 4 and 3 more, against 1
 and 3 more).
 
-In a room the reverb blurs where notes start: 6 (alone) to 12 (with piano) more in a
+In a room the reverb blurs where notes start: 7 (alone) to 8 (with piano) more in a
 hundred of the melody's notes are missed, and the piano's echo gets into the violin part
-more often. A held violin note over the piano is split only by a clear attack, which
-keeps a third or more of those stray notes out (written notes not in the melody 26% →
-18% in a room, 11% → 7% clean) at the cost of about one note in a hundred that the
-violin really played again (in the right place 94% → 93% clean, 81% → 80% in a room).
-Where the violin rests for a moment, the top of the piano's arpeggio is not taken for
-it: a short note an octave or more below the violin's line, with the piano playing
-around it, is left out (7% → 2% clean, 18% → 16% in a room). A violin alone keeps such
-notes: there they are string crossings.
+more often. A bow's attack is soft, and under a piano chord in a room the note model hears
+it only faintly; the note's sound grows strong a tenth of a second or more later, which
+put many violin notes a sixteenth late. A violin note heard only from its sound starts at
+that faint attack: with the piano in a room, melody notes heard 75% → 82%, written in the
+right place 80% → 85%, stray notes 16% → 10%; alone in a room, in the right place
+81% → 86%, stray notes 5% → 2%; clean with the piano, heard 87% → 90%. One piece got
+worse: with the piano in a room, the beats of Ode to Joy now start a tenth of a second
+off, and no offered placing puts its bar lines right any more.
+
+A held violin note over the piano is split only by a clear attack, which keeps a third or
+more of the piano's stray notes out (written notes not in the melody 26% → 18% in a room,
+11% → 7% clean) at the cost of about one note in a hundred that the violin really played
+again (in the right place 94% → 93% clean, 81% → 80% in a room). Where the violin rests
+for a moment, the top of the piano's arpeggio is not taken for it: a short note an octave
+or more below the violin's line, with the piano playing around it, is left out (7% → 2%
+clean, 18% → 16% in a room). A violin alone keeps such notes: there they are string
+crossings.
 
 These are simple pieces, rendered rather than recorded. Real videos are harder:
 
