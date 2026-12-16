@@ -163,7 +163,7 @@ def test_session_runs_tools_here_and_saves_the_score(recording, tmp_path):
     assert "bar 1 | RH:" in results[3]["content"][0]["text"]
 
     assert job.finished["confidence"] == "medium"
-    for name in ("pdf", "html", "musicxml", "midi"):
+    for name in ("pdf", "html", "musicxml", "midi", "audio"):
         assert job.finished["files"][name].stat().st_size > 0
     assert not (tmp_path / "draft.musicxml").exists()
 

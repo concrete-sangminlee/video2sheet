@@ -93,25 +93,38 @@ class WrittenScore:
         self.stream.write("musicxml", fp=str(path))
         return path
 
+    def played(self) -> list[list[tuple[float, float, int]]]:
+        """Each staff's notes as written (quantized), at a steady tempo: (start s, end s, pitch)."""
+        seconds_per_quarter = 60.0 / self.quarter_bpm
+        return [
+            [(float(e.start - self._origin) * seconds_per_quarter, float(e.end - self._origin) * seconds_per_quarter,
+              pitch) for e in events for pitch in e.pitches]
+            for events in self.staves
+        ]
+
     def write_midi(self, path: Path) -> Path:
         """The score as written (quantized), played back at a steady tempo."""
         import pretty_midi
 
-        seconds_per_quarter = 60.0 / self.quarter_bpm
         midi = pretty_midi.PrettyMIDI(initial_tempo=self.quarter_bpm)
-        for index, events in enumerate(self.staves):
+        for index, notes in enumerate(self.played()):
             if self.instrument == "violin":
                 hand = pretty_midi.Instrument(program=_VIOLIN_PROGRAM, name="Violin")
             else:
                 hand = pretty_midi.Instrument(program=0, name="Right hand" if index == 0 else "Left hand")
-            for e in events:
-                for pitch in e.pitches:
-                    start = float(e.start - self._origin) * seconds_per_quarter
-                    end = float(e.end - self._origin) * seconds_per_quarter
-                    hand.notes.append(pretty_midi.Note(velocity=80, pitch=pitch, start=start, end=end))
+            hand.notes.extend(pretty_midi.Note(velocity=80, pitch=pitch, start=start, end=end)
+                              for start, end, pitch in notes)
             midi.instruments.append(hand)
         midi.write(str(path))
         return path
+
+    def write_audio(self, path: Path) -> Path:
+        """The score as written, played back as sound to check it by ear: MP3 (WAV without
+        ffmpeg) next to `path`, whose suffix is replaced. Returns the file written."""
+        from . import sound
+
+        notes = [note for staff in self.played() for note in staff]
+        return sound.write(sound.synthesize(notes, self.instrument), path)
 
     def bar_starts(self) -> list[tuple[int, float]]:
         """Each written bar's number and the time in the recording (seconds) of its bar line."""

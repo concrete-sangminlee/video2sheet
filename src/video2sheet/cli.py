@@ -195,7 +195,7 @@ def _make(args: argparse.Namespace) -> int:
                 print(f"See {outcome.trace_url}, or try `video2sheet quick` for a one-pass result.", file=sys.stderr)
             return 130 if stopped_by_user else 1
         print(f"\nThe agent stopped early: {reason}. Its last draft was saved, unreviewed:")
-        for label, name in (("Sheet music", "pdf"), ("MusicXML", "musicxml"), ("MIDI", "midi")):
+        for label, name in (("Sheet music", "pdf"), ("MusicXML", "musicxml"), ("MIDI", "midi"), ("Listen", "audio")):
             print(f"  {label + ':':12s} {made.files[name]}")
         print(f"  {'Session:':12s} {outcome.trace_url}")
         if spent:
@@ -209,7 +209,7 @@ def _make(args: argparse.Namespace) -> int:
     for caveat in done["caveats"]:
         print(f"  ! {caveat}")
     for label, name in (("Sheet music", "pdf"), ("Web page", "html"), ("MusicXML", "musicxml"), ("MIDI", "midi"),
-                        ("Report", "report")):
+                        ("Listen", "audio"), ("Report", "report")):
         print(f"  {label + ':':12s} {made.files[name]}")
     print(f"  {'Session:':12s} {outcome.trace_url}")
     if spent:
@@ -260,7 +260,8 @@ def _quick(args: argparse.Namespace) -> int:
     summary = result.summary
     print(f'\n"{summary["title"]}": {summary["score"]["measures"]} bars, {summary["meter"]["time_signature"]}, '
           f'{summary["key"]}, {summary["meter"]["bpm"]:.0f} bpm, {summary["pages"]} page(s)')
-    for label, name in (("Sheet music", "pdf"), ("Web page", "html"), ("MusicXML", "musicxml"), ("MIDI", "midi")):
+    for label, name in (("Sheet music", "pdf"), ("Web page", "html"), ("MusicXML", "musicxml"), ("MIDI", "midi"),
+                        ("Listen", "audio")):
         print(f"  {label + ':':12s} {result.files[name]}")
     if summary["other_meters"]:
         print("If the beats or bar lines are in the wrong place, run it again with the same options and:")
