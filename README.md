@@ -79,19 +79,19 @@ the Opus audio coding a video site stores:
 
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
-| violin with piano | 90% | 94% | 2% | 89% | 8 / 11 |
-| violin alone | 92% | 90% | 4% | 89% | 7 / 11 |
-| violin with piano, in a room | 82% | 86% | 9% | 79% | 8 / 11 |
-| violin alone, in a room | 84% | 86% | 2% | 79% | 6 / 11 |
+| violin with piano | 91% | 95% | 2% | 91% | 8 / 11 |
+| violin alone | 93% | 96% | 0% | 92% | 7 / 11 |
+| violin with piano, in a room | 84% | 88% | 9% | 83% | 8 / 11 |
+| violin alone, in a room | 85% | 88% | 2% | 83% | 6 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
 single-line evidence above. Its bar lines usually still need `--time` and `--bpm`, and
-even then they land in the wrong place in 2 of the 11 pieces (4 of 11, and 4 readable
+even then they land in the wrong place in 3 of the 11 pieces (4 of 11, and 4 readable
 unaided, with the piano's evidence), and in 4 of the 11 in a room. With a piano, the
 piano's bass and chords carry the beat. Under the score, the page offers other placings
 of the beats and bar lines ("Bar lines one beat later") to write it again from in a few
-seconds; across these four sets, one of them puts the bar lines right in 5 of the 10
-times they land wrong with the meter given (3 of the 4 with the piano, 2 of the 6 alone).
+seconds; across these four sets, one of them puts the bar lines right in 6 of the 11
+times they land wrong with the meter given (3 of the 4 with the piano, 3 of the 7 alone).
 The time signature alone, which the page asks for next to the instrument, already helps
 a violin alone: its bar lines come out right in 4 of the 11 pieces, and in 3 more with
 one tap, against 2 and 2 more when nothing is given (in a room: 4 and 3 more, against 1
@@ -120,10 +120,10 @@ beats found, within 150 ms); bar lines count within 150 ms:
 
 | | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Bar lines right (F) | After one tap | And two moves from a bar on |
 | --- | --- | --- | --- | --- | --- | --- |
-| violin with three winds | 78% | 83% | 32% | 0.33 | 0.47 | 0.65 |
-| violin alone | 85% | 89% | 8% | 0.27 | 0.36 | 0.55 |
-| with three winds, in a room | 72% | 78% | 31% | 0.32 | 0.44 | 0.59 |
-| alone, in a room | 80% | 82% | 7% | 0.20 | 0.34 | 0.50 |
+| violin with three winds | 80% | 84% | 32% | 0.31 | 0.46 | 0.65 |
+| violin alone | 88% | 91% | 8% | 0.23 | 0.33 | 0.53 |
+| with three winds, in a room | 73% | 78% | 31% | 0.32 | 0.44 | 0.59 |
+| alone, in a room | 80% | 83% | 7% | 0.18 | 0.32 | 0.51 |
 
 The notes of a violin alone hold up: nine in ten are written with the right pitch in the
 right place. Under winds that play in the violin's own register and attack with it, a
@@ -133,12 +133,12 @@ fermata), the held note is counted as if in time, and every bar line after it is
 step; with a piano or a steadier tempo they come out much better (above), but rubato does
 the same on a smaller scale. No placing of the whole piece mends that, so the page also
 moves the bar lines from a given bar on, leaving out the beats the held note was counted
-with and marking that note with a fermata: two such moves, where a reader sees the bars go wrong, take the bar lines from 0.47
-to 0.65 with the winds and from 0.36 to 0.55 alone (last column). Leaving those beats out
-without being asked was tried and dropped: telling a fermata from a written long note
-took assuming that the phrases end on the same beat each time, as a hymn's do, and even
-kept to long holds that put right bar lines wrong in the rendered violin pieces (with the
-meter given, 2 → 4 of 11 alone).
+with and marking that note with a fermata: two such moves, where a reader sees the bars go
+wrong, take the bar lines from 0.46 to 0.65 with the winds and from 0.33 to 0.53 alone
+(last column). Leaving those beats out without being asked was tried and dropped: telling
+a fermata from a written long note took assuming that the phrases end on the same beat
+each time, as a hymn's do, and even kept to long holds that put right bar lines wrong in
+the rendered violin pieces (with the meter given, 2 → 4 of 11 alone).
 
 A held violin note over the piano is split only by a clear attack, which keeps a third or
 more of the piano's stray notes out (written notes not in the melody 26% → 18% in a room,
@@ -148,6 +148,27 @@ for a moment, the top of the piano's arpeggio is not taken for it: a short note 
 or more below the violin's line, with the piano playing around it, is left out (7% → 2%
 clean, 18% → 16% in a room). A violin alone keeps such notes: there they are string
 crossings.
+
+A note the violin bows again on the same pitch has no attack the note model hears, and it
+used to be written as one long note with the one before. As the bow turns, though, the
+note's sound dips for a moment in every harmonic at once; in a room the echo makes a held
+note's harmonics dip too as the vibrato moves them, but one at a time. The violin's top
+line is now split where its first four harmonics all dip 7 dB or more. Of the repeated
+notes in the Bach10 chorales, 25 of 50 are found with the winds (was 14) and 31 alone
+(was 20); in the violin benchmark 9 and 13 of 30 clean (was 7 and 10), 6 and 5 in a room
+(was 0 and 2). On the chorales, written with the right pitch in the right place
+83% → 84% with the winds and 89% → 91% alone; in the violin benchmark 94% → 95% with the
+piano, 86% → 88% in a room, right length 79% → 83% in a room, and a violin alone no longer
+gets a stray note (4% → 0%; its 96% in the table is over the pieces whose bar lines
+match, one fewer than before). The cost is in the bar lines. A chorale has only 36 to 40
+violin notes, and one more found can tip the reading of the beat: with the time signature
+given 0.33 → 0.31 with the winds, 0.27 → 0.23 alone and 0.20 → 0.18 alone in a room;
+after one tap 0.47 → 0.46, 0.36 → 0.33 and 0.34 → 0.32; after two moves 0.55 → 0.53
+alone (0.50 → 0.51 alone in a room); with nothing given 0.28 → 0.22 alone and
+0.26 → 0.25 alone in a room (0.35 → 0.36 with the winds). In the violin benchmark the bar
+lines of Ode to Joy played alone now land a beat off (the choice between the two placings
+was nearly even before), which one tap on "Bar lines one beat later" puts right. A long
+note bowed again in the middle, as players do in a fermata, is split too.
 
 These are simple pieces, rendered rather than recorded. Real videos are harder:
 
@@ -171,10 +192,15 @@ These are simple pieces, rendered rather than recorded. Real videos are harder:
   in. It uses the `general` note model unless you choose another: the piano model hears
   every instrument as a piano. It also listens for a violin: a pitch
   the line leaves and comes back to is a new note, even while the first one still rings,
-  but over an accompaniment only a clear attack splits a held note. No bowings or fingerings.
-- **A note repeated on the same pitch** is often heard as one long note: the note model
-  hardly marks the change of bow, and in a room the echo fills the gap. In the violin
-  benchmark 5 to 9 of 28 such notes are found clean, 0 to 2 in a room.
+  but over an accompaniment only a clear attack splits a held note; where the sound of a
+  held top note dips in every harmonic at once, the bow turned and a new note starts.
+  No bowings or fingerings.
+- **A note repeated on the same pitch** is still often heard as one long note: the note
+  model hardly marks the change of bow, and the dip in the sound as the bow turns, which a
+  violin part listens for, is often too shallow, above all in a room, where the echo fills
+  it. Of the 30 such notes in the violin benchmark 9 to 13 are found clean, 5 to 6 in a
+  room; of the 50 in the Bach10 chorales, 25 to 31 clean and 9 to 10 in a room. A long note
+  re-bowed in the middle is written as two.
 - No dynamics, pedal marks, fingering or lyrics.
 - Nothing here has been checked against a real YouTube download yet (see below).
 

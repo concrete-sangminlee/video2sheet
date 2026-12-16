@@ -34,6 +34,9 @@ N_PITCHES = 88
 ENERGY_TOLERANCE = 11  # frames a note may dip below the threshold before it ends
 ATTACK_LOOKBACK = 12  # frames (about 140 ms) before a note without an attack where a faint one may be
 _SOUNDING_FRAMES = 3  # frames before an attack in which its pitch must sound for it to be "already sounding"
+REBOW_SIDE = 12  # frames (140 ms) on each side of a dip in which the sound must come back
+REBOW_SPACING = 20  # frames (230 ms) between attacks on one pitch for a dip to be a new one
+REBOW_HARMONICS = 4  # harmonics whose sound is summed for a pitch's loudness
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,7 @@ class TranscribeOptions:
     held: float = 0.3  # a pitch is "already sounding" if its note probability stayed this high just before
     reattack_among: float | None = None  # reattack_threshold where other notes sound too (None: the same)
     attack_floor: float | None = None  # a note found without an attack starts at a fainter one just before
+    rebow_db: float | None = None  # the top note is played anew where all its harmonics dip this far (dB)
     min_note_ms: float = 110.0
     min_pitch: int = 21
     max_pitch: int = 108
@@ -58,9 +62,10 @@ def options_for(part: str) -> TranscribeOptions:
     line went elsewhere and came back) is attacked anew; but under an accompaniment, whose
     attacks stir the onset model on the held violin note, only a clear attack splits it. A bow's
     attack is soft, and in a room its sound builds up late, so a violin note heard only from its
-    sound starts at the faint attack just before it."""
+    sound starts at the faint attack just before it. A note bowed again on the same pitch often
+    has no attack the onset model hears; its sound dips for a moment as the bow turns."""
     if part == "violin":
-        return TranscribeOptions(held=0.45, reattack_among=0.8, attack_floor=0.2)
+        return TranscribeOptions(held=0.45, reattack_among=0.8, attack_floor=0.2, rebow_db=7.0)
     return TranscribeOptions()
 
 
@@ -158,10 +163,84 @@ def _faint_attack(onsets: np.ndarray, taken: np.ndarray, start: int, floor: floa
     return peak
 
 
+def pitch_loudness(audio: np.ndarray, times: np.ndarray) -> np.ndarray:
+    """How loud each of the first few harmonics of each of the model's pitches sounds (dB) at
+    each of the given times, shape (len(times), 88, REBOW_HARMONICS)."""
+    import librosa
+
+    n_fft = 1024
+    power = np.abs(librosa.stft(audio, n_fft=n_fft, hop_length=FFT_HOP)) ** 2
+    columns = np.clip(np.round(times * SAMPLE_RATE / FFT_HOP).astype(int), 0, power.shape[1] - 1)
+    freqs = librosa.fft_frequencies(sr=SAMPLE_RATE, n_fft=n_fft)
+    weights = np.zeros((N_PITCHES * REBOW_HARMONICS, len(freqs)), dtype=np.float32)
+    for f in range(N_PITCHES):
+        f0 = float(librosa.midi_to_hz(f + MIDI_OFFSET))
+        for h in range(REBOW_HARMONICS):
+            centre = f0 * (h + 1)
+            band = (freqs >= centre * 2 ** (-0.6 / 12)) & (freqs <= centre * 2 ** (0.6 / 12))
+            band[np.argmin(np.abs(freqs - centre))] = True
+            weights[f * REBOW_HARMONICS + h, band] = 1
+    loudness = 10 * np.log10(weights @ power[:, columns] + 1e-10)
+    return loudness.T.reshape(len(times), N_PITCHES, REBOW_HARMONICS)
+
+
+def _dip_depth(loudness: np.ndarray) -> np.ndarray:
+    """How far each frame's sound lies below what comes back on both sides: the lower of the
+    loudest frames in the 140 ms before and after it (skipping the frame next to it)."""
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    n = loudness.shape[0]
+    padded = np.pad(loudness, [(REBOW_SIDE, REBOW_SIDE)] + [(0, 0)] * (loudness.ndim - 1), mode="edge")
+    windows = sliding_window_view(padded, REBOW_SIDE - 1, axis=0).max(axis=-1)
+    before = windows[:n]  # frames j-SIDE .. j-2
+    after = windows[REBOW_SIDE + 2 : REBOW_SIDE + 2 + n]  # frames j+2 .. j+SIDE
+    return np.minimum(before, after) - loudness
+
+
+def _bow_changes(
+    frames: np.ndarray, loudness: np.ndarray, onset_t: np.ndarray, onset_f: np.ndarray, options: TranscribeOptions
+) -> tuple[np.ndarray, np.ndarray]:
+    """Add an attack where the top line's note sounds on but all its harmonics dip together for
+    a moment: the bow changing on the same pitch, which the onset model, hearing no new pitch,
+    seldom marks. A room's echo makes a held note's harmonics dip too, as vibrato moves them
+    through it, but one at a time. Only the top line, where a dip is the melody's own and not
+    another part's under it, and only away from attacks already on that pitch."""
+    depth = _dip_depth(loudness).min(axis=2)
+    n = frames.shape[0]
+    peaks = np.zeros_like(depth)
+    index = scipy.signal.argrelmax(depth, axis=0)
+    peaks[index] = depth[index]
+    ks, fs = np.where(peaks >= options.rebow_db)
+    taken: dict[int, list[int]] = {}
+    for t, f in zip(onset_t, onset_f, strict=True):
+        taken.setdefault(int(f), []).append(int(t))
+    added_t, added_f = [], []
+    for k, f in sorted(zip(ks, fs, strict=True), key=lambda kf: -depth[kf[0], kf[1]]):
+        start = int(k) + 2  # the new note is heard as the sound comes back
+        if k < 4 or start + 4 >= n:
+            continue
+        if min(frames[k - 4 : k - 1, f].min(), frames[start : start + 4, f].min()) < options.held:
+            continue  # not a held note going on through the dip
+        if (frames[k, f + 2 :] >= options.held).any():
+            continue  # not the top line
+        if any(abs(start - t) < REBOW_SPACING for t in taken.get(int(f), [])):
+            continue
+        taken.setdefault(int(f), []).append(start)
+        added_t.append(start)
+        added_f.append(int(f))
+    if not added_t:
+        return onset_t, onset_f
+    onset_t = np.concatenate([onset_t, np.array(added_t, dtype=onset_t.dtype)])
+    onset_f = np.concatenate([onset_f, np.array(added_f, dtype=onset_f.dtype)])
+    order = np.lexsort((onset_f, onset_t))
+    return onset_t[order], onset_f[order]
+
+
 def decode_notes(
-    frames: np.ndarray, onsets: np.ndarray, options: TranscribeOptions
+    frames: np.ndarray, onsets: np.ndarray, options: TranscribeOptions, loudness: np.ndarray | None = None
 ) -> list[tuple[int, int, int, float]]:
-    """Turn probabilities into (start_frame, end_frame, midi_pitch, amplitude) events."""
+    """Turn probabilities into (start_frame, end_frame, midi_pitch, amplitude) events.
+    `loudness` (from pitch_loudness, one row per frame) lets `options.rebow_db` find bow changes."""
     n_frames = frames.shape[0]
     if n_frames < 3:
         return []
@@ -198,6 +277,8 @@ def decode_notes(
             need[now.any(axis=1)] = options.reattack_among
         keep = ~sounding | (peaks[onset_t, onset_f] >= need)
         onset_t, onset_f = onset_t[keep], onset_f[keep]
+    if options.rebow_db is not None and loudness is not None:
+        onset_t, onset_f = _bow_changes(frames, loudness, onset_t, onset_f, options)
 
     remaining = frames.copy()
     taken = np.zeros(frames.shape, dtype=bool)
@@ -259,8 +340,9 @@ def transcribe_general(
     """Transcribe any instrument with Basic Pitch. Times are measured from the start of the file."""
     audio = load_audio(path, start, end)
     frames, onsets = run_model(audio)
-    events = [e for e in decode_notes(frames, onsets, options) if e[3] >= options.min_confidence]
     times = frame_times(frames.shape[0] + 1)
+    loudness = None if options.rebow_db is None else pitch_loudness(audio, times[:-1])
+    events = [e for e in decode_notes(frames, onsets, options, loudness) if e[3] >= options.min_confidence]
     offset = start or 0.0
     notes = [
         Note(

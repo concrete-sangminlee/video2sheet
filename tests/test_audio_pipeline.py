@@ -314,3 +314,59 @@ def test_a_violin_note_heard_late_in_a_room_starts_at_its_faint_attack():
     assert [start for start, _ in violin] == [57]
     assert violin[0][1] == piano[0][1]  # how sure the note is still comes from its sound
     assert [start for start, _ in found("violin", earlier_note=True)] == [20, 69]
+
+
+def test_a_violin_note_bowed_again_on_the_same_pitch_is_a_new_note():
+    """The bow turning on a held pitch: the note model hears one long note and no attack, but
+    the sound of every harmonic dips for a moment. In a room a held note's harmonics dip too,
+    as vibrato moves them through the room's echo, but one at a time: that is no new note.
+    Nor is a dip under a higher line, which may be another part's."""
+    import numpy as np
+
+    from video2sheet.transcribe import (
+        FRAMES_PER_SECOND,
+        MIDI_OFFSET,
+        N_PITCHES,
+        SAMPLE_RATE,
+        decode_notes,
+        frame_times,
+        options_for,
+        pitch_loudness,
+    )
+
+    t = np.arange(2 * SAMPLE_RATE) / SAMPLE_RATE
+    vibrato = 440 * 2 ** (0.3 / 12 * np.sin(2 * np.pi * 5.5 * t))
+    phase = 2 * np.pi * np.cumsum(vibrato) / SAMPLE_RATE
+
+    def a4(bowed_again: bool = False, one_harmonic_dips: bool = False) -> np.ndarray:
+        audio = np.zeros_like(t)
+        for h in range(1, 7):
+            level = np.full_like(t, 1 / h)
+            if one_harmonic_dips and h == 2:
+                level *= 0.02 + 0.98 * (0.5 + 0.5 * np.cos(2 * np.pi * 5.5 * t)) ** 4
+            audio += level * np.sin(h * phase)
+        if bowed_again:
+            audio *= 1 - 0.97 * np.exp(-(((t - 1.0) / 0.015) ** 2))  # the bow turns at 1.0 s
+        return (0.3 * audio / np.abs(audio).max()).astype(np.float32)
+
+    n = int(len(t) * FRAMES_PER_SECOND / SAMPLE_RATE)
+    times = frame_times(n + 1)[:-1]
+    a = 69 - MIDI_OFFSET
+
+    def starts(audio: np.ndarray, part: str = "violin", higher_line: bool = False) -> list[int]:
+        frames = np.full((n, N_PITCHES), 0.02)
+        onsets = np.full((n, N_PITCHES), 0.05)
+        frames[10 : n - 10, a] = 0.8  # one long note, as the note model hears it
+        onsets[10, a] = 0.9
+        if higher_line:
+            frames[60:120, 76 - MIDI_OFFSET] = 0.7
+            onsets[60, 76 - MIDI_OFFSET] = 0.9
+        notes = decode_notes(frames, onsets, options_for(part), pitch_loudness(audio, times))
+        return sorted(start for start, _, pitch, _ in notes if pitch == 69)
+
+    bowed = starts(a4(bowed_again=True))
+    assert len(bowed) == 2 and bowed[0] == 10
+    assert abs(times[bowed[1]] - 1.0) < 0.05
+    assert starts(a4(bowed_again=True), part="piano") == [10]
+    assert starts(a4(one_harmonic_dips=True)) == [10]
+    assert starts(a4(bowed_again=True), higher_line=True) == [10]
