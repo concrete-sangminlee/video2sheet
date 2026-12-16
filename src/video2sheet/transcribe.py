@@ -32,6 +32,7 @@ HOP_SAMPLES = WINDOW_SAMPLES - OVERLAP_SAMPLES
 MIDI_OFFSET = 21  # the model's lowest bin is A0
 N_PITCHES = 88
 ENERGY_TOLERANCE = 11  # frames a note may dip below the threshold before it ends
+ATTACK_LOOKBACK = 12  # frames (about 140 ms) before a note without an attack where a faint one may be
 _SOUNDING_FRAMES = 3  # frames before an attack in which its pitch must sound for it to be "already sounding"
 
 
@@ -44,6 +45,7 @@ class TranscribeOptions:
     reattack_threshold: float | None = 0.72  # an attack on a pitch already sounding must reach this to split it
     held: float = 0.3  # a pitch is "already sounding" if its note probability stayed this high just before
     reattack_among: float | None = None  # reattack_threshold where other notes sound too (None: the same)
+    attack_floor: float | None = None  # a note found without an attack starts at a fainter one just before
     min_note_ms: float = 110.0
     min_pitch: int = 21
     max_pitch: int = 108
@@ -54,8 +56,12 @@ def options_for(part: str) -> TranscribeOptions:
     and an attack the note model half hears on a fading note is seldom a new one. A bowed note
     keeps its strength while it sounds, so on a violin a pitch that has faded or dipped (the
     line went elsewhere and came back) is attacked anew; but under an accompaniment, whose
-    attacks stir the onset model on the held violin note, only a clear attack splits it."""
-    return TranscribeOptions(held=0.45, reattack_among=0.8) if part == "violin" else TranscribeOptions()
+    attacks stir the onset model on the held violin note, only a clear attack splits it. A bow's
+    attack is soft, and in a room its sound builds up late, so a violin note heard only from its
+    sound starts at the faint attack just before it."""
+    if part == "violin":
+        return TranscribeOptions(held=0.45, reattack_among=0.8, attack_floor=0.2)
+    return TranscribeOptions()
 
 
 @lru_cache(maxsize=1)
@@ -131,6 +137,27 @@ def _inferred_onsets(onsets: np.ndarray, frames: np.ndarray, n_diff: int = 2) ->
     return np.maximum(onsets, frame_diff)
 
 
+def _faint_attack(onsets: np.ndarray, taken: np.ndarray, start: int, floor: float) -> int:
+    """Where a note found from its sound alone began: the strongest attack the onset model half
+    heard on its pitch just before the sound grew strong enough, if one reached the floor. In a
+    reverberant room a bow's soft attack under a piano chord is heard this faintly, and the
+    sound itself builds up a tenth of a second or more after it."""
+    first = max(0, start - ATTACK_LOOKBACK)
+    owned = np.flatnonzero(taken[first:start])
+    if len(owned):
+        first += int(owned[-1]) + 1
+    if first >= start:
+        return start
+    window = onsets[first : start + 1]
+    k = int(np.argmax(window))
+    peak = first + k
+    if window[k] < floor or peak == start:
+        return start
+    if 0 < peak < len(onsets) - 1 and not (onsets[peak - 1] <= onsets[peak] >= onsets[peak + 1]):
+        return start
+    return peak
+
+
 def decode_notes(
     frames: np.ndarray, onsets: np.ndarray, options: TranscribeOptions
 ) -> list[tuple[int, int, int, float]]:
@@ -173,6 +200,7 @@ def decode_notes(
         onset_t, onset_f = onset_t[keep], onset_f[keep]
 
     remaining = frames.copy()
+    taken = np.zeros(frames.shape, dtype=bool)
     events: list[tuple[int, int, int, float]] = []
 
     def clear(start: int, end: int, f: int) -> None:
@@ -190,6 +218,7 @@ def decode_notes(
         if i - start <= min_len:
             continue
         clear(start, i, f)
+        taken[start:i, f] = True
         events.append((int(start), int(i), int(f) + MIDI_OFFSET, float(frames[start:i, f].mean())))
 
     # Sustained energy with no detected onset still becomes a note, grown from its strongest frame.
@@ -212,7 +241,11 @@ def decode_notes(
         start = i + 1 + below
         if end - start <= min_len:
             continue
-        events.append((int(start), int(end), int(f) + MIDI_OFFSET, float(frames[start:end, f].mean())))
+        amplitude = float(frames[start:end, f].mean())
+        if options.attack_floor is not None:
+            start = _faint_attack(onsets[:, f], taken[:, f], start, options.attack_floor)
+        taken[start:end, f] = True
+        events.append((int(start), int(end), int(f) + MIDI_OFFSET, amplitude))
 
     return events
 
