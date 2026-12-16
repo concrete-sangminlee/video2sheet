@@ -101,7 +101,10 @@ docker compose build --build-arg DOWNLOADER=$(date +%F) && docker compose up -d
 
 To move to a new version of video2sheet, run `git pull`, then
 `docker compose up -d --build`. Scores, sign-ins and the spending record are kept in
-the `data` volume through both.
+the `data` volume through both, and the page lists the earlier scores again when it
+starts. A job that was cut off by the restart is marked so; make it again. The
+downloaded audio is deleted as soon as a score is written, so each score takes about a
+megabyte.
 
 Instead of Tailscale, a [named Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/)
 pointed at `http://localhost:8000` also gives a fixed address, on a domain of your own.

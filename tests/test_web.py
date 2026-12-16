@@ -2,6 +2,7 @@
 
 import html
 import http.client
+import json
 import threading
 import time
 import uuid
@@ -280,3 +281,62 @@ def test_a_real_quick_job_from_an_upload(server, tmp_path):
         assert status == 400 and b"can no longer be written again" in page
     assert call(server, "POST", "/jobs/000000000000/again", b"other=0", form, cookie)[0] == 400
     assert call(server, "POST", f"{path}/again", b"other=0", form)[0] == 303  # not signed in: to the sign-in page
+
+
+def test_scores_outlive_a_restart_and_their_audio_is_freed(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIDEO2SHEET_HOME", str(tmp_path / "home"))
+
+    def fake_job(job, monthly_limit):
+        job.directory.mkdir(parents=True, exist_ok=True)
+        (job.directory / "audio.wav").write_bytes(b"RIFF big audio")
+        pdf = job.directory / "score.pdf"
+        pdf.write_bytes(b"%PDF-1.4 kept")
+        job.files, job.headline, job.status = {"pdf": pdf}, "Twinkle: 4/4, C major.", "done"
+        job.others = [{"reading": 0, "move": 1, "label": "Bar lines one beat later"}]
+
+    monkeypatch.setattr(web, "run_job", fake_job)
+    first = web.serve("127.0.0.1", 0, tmp_path / "jobs", password=PASSWORD)
+    threading.Thread(target=first.serve_forever, daemon=True).start()
+    body, headers = multipart({"link": "https://youtu.be/abc"})
+    path = call(first, "POST", "/jobs", body, headers, sign_in(first))[1]["Location"]
+    job = wait_for(first, path, None)
+    assert (job.directory / "job.json").is_file() and (job.directory / "score.pdf").is_file()
+    assert not (job.directory / "audio.wav").exists()  # the audio is not needed once the score is written
+    first.shutdown()
+    first.server_close()
+
+    # A job that was still running when the page stopped, and two folders it must not trust.
+    jobs = tmp_path / "jobs"
+    unfinished = web.WebJob("0123456789ab", "quick", "half done", "https://youtu.be/x", jobs / "0123456789ab", {},
+                            status="running")
+    web.save_job(unfinished)
+    (unfinished.directory / "audio.wav").write_bytes(b"RIFF")
+    (tmp_path / "jobs" / "secret.txt").write_text("not for download")
+    tampered = web.WebJob("ba9876543210", "quick", "tampered", "x", tmp_path / "jobs" / "ba9876543210", {},
+                          status="done", files={"pdf": tmp_path / "jobs" / "ba9876543210" / "score.pdf"})
+    web.save_job(tampered)
+    record = json.loads((tampered.directory / "job.json").read_text())
+    record["files"] = {"pdf": "../secret.txt", "secret": "score.pdf"}
+    (tampered.directory / "job.json").write_text(json.dumps(record))
+    (tampered.directory / "score.pdf").write_bytes(b"%PDF")
+    copied = tmp_path / "jobs" / "cccccccccccc"
+    copied.mkdir()
+    (copied / "job.json").write_text((tampered.directory / "job.json").read_text())  # its id is not its folder's
+
+    again = web.serve("127.0.0.1", 0, tmp_path / "jobs", password=PASSWORD)
+    threading.Thread(target=again.serve_forever, daemon=True).start()
+    try:
+        cookie = sign_in(again)
+        home = call(again, "GET", "/", cookie=cookie)[2].decode()
+        assert f'href="{path}"' in home and "half done" in home and "cccccccccccc" not in home
+        page = call(again, "GET", path, cookie=cookie)[2].decode()
+        assert "Twinkle: 4/4, C major." in page and "Bar lines one beat later" in page
+        assert call(again, "GET", f"{path}/pdf", cookie=cookie)[2] == b"%PDF-1.4 kept"
+        stopped = again.jobs.get("0123456789ab")
+        assert stopped.status == "failed" and "restarted" in stopped.error
+        assert not (unfinished.directory / "audio.wav").exists()
+        assert again.jobs.get("ba9876543210").files == {}
+        assert call(again, "GET", "/jobs/ba9876543210/pdf", cookie=cookie)[0] == 404
+    finally:
+        again.shutdown()
+        again.server_close()
