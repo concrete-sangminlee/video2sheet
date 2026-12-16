@@ -55,9 +55,9 @@ COOKIE = "v2s_session"
 AUDIO_SUFFIXES = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".opus", ".aac", ".mp4", ".webm", ".mkv", ".mov"}
 TIME_SIGNATURES = ("2/4", "3/4", "4/4", "6/8", "9/8", "12/8", "2/2", "3/8")
 INSTRUMENTS = {  # what the score is written for -> label, in the order shown
-    "violin": "Violin (one staff)",
-    "piano": "Piano (two staves)",
-    "melody": "Just the melody (one staff, any instrument)",
+    "violin": "Violin",
+    "piano": "Piano",
+    "melody": "Melody only",
 }
 DOWNLOADS = {  # file key -> label, in the order shown
     "pdf": "Sheet music (PDF)",
@@ -528,8 +528,14 @@ def _home_page(jobs: list[WebJob], spending_line: str, message: str = "", instru
 placeholder="Paste the link here (https://youtu.be/...)">
 <label for="file">or an audio file</label>
 <input id="file" name="file" type="file" accept="audio/*,video/*">
-<label for="instrument">Write it for</label>
-<select id="instrument" name="instrument">{instruments}</select>
+<div class="row">
+<div><label for="instrument">Write it for</label>
+<select id="instrument" name="instrument">{instruments}</select></div>
+<div><label for="time_signature">Time signature</label><select id="time_signature" name="time_signature">
+<option value="">Work it out</option>{times}</select></div>
+</div>
+<p class="hint">If you know the time signature, choose it: the bar lines come out right far more often,
+above all for a violin alone.</p>
 <button type="submit" class="big">Make the score</button>
 
 <details><summary>More options</summary>
@@ -549,8 +555,6 @@ tries again where they look wrong (slower; uses your Claude API credit)</label>
 </select></div></div>
 <h2>What you already know</h2>
 <div class="row">
-<div><label for="time_signature">Time signature</label><select id="time_signature" name="time_signature">
-<option value="">Work it out</option>{times}</select></div>
 <div><label for="bpm">Beats per minute</label><input id="bpm" name="bpm" type="number" min="30" max="300"></div>
 <div><label for="key">Key</label><input id="key" name="key" type="text" placeholder="e.g. G major"></div>
 </div>
