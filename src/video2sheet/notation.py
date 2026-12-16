@@ -356,6 +356,7 @@ def _split_thresholds(attack_pitches: list[list[int]], held_pitches: list[list[i
 
 
 _HOLD_SECONDS = 0.25  # a note must outlast the next attack by this much to count as held, not just legato
+_EARLY_SECONDS = 0.15  # how far ahead of a violin's soft attack the accompaniment's attack may come
 
 
 def _staff_events(
@@ -547,6 +548,7 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
             ]
             source = [(start, members) for start, members in reach if members] or source
             top = _without_dips(_skyline(source, part), ordered, meter.beat_quarters)
+            top = _without_early_entries(top, ordered)
         else:
             top = [(start, [max(members, key=lambda m: m[1].pitch)]) for start, members in source]
         if options.arrangement == "violin":
@@ -640,6 +642,34 @@ def _without_dips(
             if before - note.pitch >= 12 and after - note.pitch >= 3 and any(abs(o - start) <= beat for o in others):
                 continue
         kept.append((start, members))
+    return kept
+
+
+def _without_early_entries(
+    line: list[tuple[Fraction, list]], onsets: list[tuple[Fraction, list]]
+) -> list[tuple[Fraction, list]]:
+    """Leave out an accompaniment's note that the line took because its chord was attacked a
+    moment before the violin's note: the line's next note is higher, starts within a moment,
+    and this one keeps sounding under it (a violin moves on from its note). The violin's note
+    takes its place in the bar."""
+    chords = {start: len(members) for start, members in onsets}
+    kept: list[tuple[Fraction, list]] = []
+    index = 0
+    while index < len(line):
+        start, members = line[index]
+        note = members[0][1]
+        if index + 1 < len(line) and chords.get(start, 1) >= 2:
+            following = line[index + 1][1][0][1]
+            if (
+                following.pitch > note.pitch
+                and 0 < following.start - note.start <= _EARLY_SECONDS
+                and note.end - following.start >= _HOLD_SECONDS
+            ):
+                kept.append((start, line[index + 1][1]))
+                index += 2
+                continue
+        kept.append((start, members))
+        index += 1
     return kept
 
 

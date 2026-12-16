@@ -271,6 +271,21 @@ def test_the_accompaniment_does_not_fill_the_violins_short_rests():
     assert [e.pitches for e in staves[0]] == [(76,), (57,), (72,), (74,)]
 
 
+def test_an_accompaniment_attacked_just_before_the_violin_is_not_the_violin():
+    """In a real ensemble the other parts often attack a moment before the violin's soft bow,
+    and that moment can fall in the slot before the violin's note. Their chord, still sounding
+    under the violin's note, is not the violin's; a violin alone moving up quickly is."""
+    violin = [Note(0.0, 0.98, 71, 100), Note(1.08, 1.98, 72, 100)]  # starts a sixteenth after the chord
+    chord = [Note(1.0, 1.98, 60, 70), Note(1.0, 1.98, 64, 70)]
+    meter = constant_meter(violin, 120, "4/4", 0.0)
+    staves, _ = notation.arrange(violin + chord, meter, ScoreOptions(arrangement="violin"))
+    first, second = staves[0]
+    assert (first.pitches, second.pitches, second.start - first.start) == ((71,), (72,), 2)
+    run = [Note(0.0, 0.98, 71, 100), Note(1.0, 1.1, 64, 100), Note(1.12, 1.98, 72, 100)]
+    staves, _ = notation.arrange(run, meter, ScoreOptions(arrangement="violin"))
+    assert [e.pitches for e in staves[0]] == [(71,), (64,), (72,)]
+
+
 def test_pages_engrave_in_any_thread(tmp_path):
     """The web page engraves in its job thread; the fonts must be found there and after."""
     import threading
