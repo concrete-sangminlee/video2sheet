@@ -271,7 +271,9 @@ in your shell's history. The second serves http://localhost:8000: a form for a l
 audio file, what to write it for (violin, piano or the melody), more options folded away,
 and the finished scores. If the bar lines of a quick score are in the wrong place, a tap
 under it writes it again from the same notes with the beats or bar lines placed another
-way, in a few seconds. It fits a phone's screen and can be added to its home screen.
+way, in a few seconds. The scores stay listed when the page is restarted (they are kept
+in `--workdir`, without the audio, which is deleted once a score is written). It fits a
+phone's screen and can be added to its home screen.
 Nothing works until the password is entered. Wrong passwords lock the door for a while,
 a sign-in lasts 12 hours (30 days on a device you ask it to remember), one job runs at a
 time, and agent jobs keep to the monthly limit and to `--max-budget` (default $3) each.

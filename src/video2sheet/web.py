@@ -49,6 +49,8 @@ LOCK_SECONDS = 15 * 60
 OVERALL_LIMIT = 30  # wrong passwords from anywhere in an hour
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 MAX_WAITING = 3
+RECENT = 20  # scores listed on the home page
+JOB_FILE = "job.json"  # what the page shows of a job, kept in its folder so it outlives a restart
 COOKIE = "v2s_session"
 AUDIO_SUFFIXES = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".opus", ".aac", ".mp4", ".webm", ".mkv", ".mov"}
 TIME_SIGNATURES = ("2/4", "3/4", "4/4", "6/8", "9/8", "12/8", "2/2", "3/8")
@@ -202,28 +204,94 @@ class WebJob:
     created: float = field(default_factory=time.time)
 
 
-class Jobs:
-    """Runs jobs one at a time, in the order they came in."""
+def save_job(job: WebJob) -> None:
+    """Write what the page shows of a job into its folder (not the audio: that is deleted)."""
+    record = {
+        "id": job.id, "kind": job.kind, "label": job.label, "source": job.source, "options": job.options,
+        "status": job.status, "log": job.log[-200:], "headline": job.headline, "notes": job.notes,
+        "others": job.others, "error": job.error, "created": job.created,
+        "files": {key: path.relative_to(job.directory).as_posix() for key, path in job.files.items()
+                  if path.is_relative_to(job.directory)},
+    }
+    job.directory.mkdir(parents=True, exist_ok=True)
+    temporary = job.directory / f".{JOB_FILE}.tmp"
+    temporary.write_text(json.dumps(record, default=str), encoding="utf-8")
+    temporary.replace(job.directory / JOB_FILE)
 
-    def __init__(self, monthly_limit: float | None):
+
+def load_job(directory: Path) -> WebJob | None:
+    """A job the page saved before it was stopped, or None if the folder holds none it can trust."""
+    try:
+        record = json.loads((directory / JOB_FILE).read_text(encoding="utf-8"))
+        if record["id"] != directory.name or not re.fullmatch(r"[0-9a-f]{12}", directory.name):
+            return None
+        job = WebJob(
+            id=record["id"], kind=record["kind"], label=record["label"], source=record["source"],
+            directory=directory, options=dict(record["options"]), status=record["status"], log=list(record["log"]),
+            headline=record["headline"], notes=list(record["notes"]), others=list(record["others"]),
+            error=record["error"], created=float(record["created"]),
+        )
+        inside = directory.resolve()
+        for key, name in record["files"].items():
+            path = (directory / name).resolve()
+            if key in DOWNLOADS and path.is_relative_to(inside) and path.is_file():
+                job.files[key] = path
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if job.status in ("waiting", "running"):
+        job.status = "failed"
+        job.error = "The page was restarted before this score was finished. Make it again."
+    return job
+
+
+def free_audio(job: WebJob) -> None:
+    """Delete the downloaded or uploaded audio of a finished job: the scores and the notes heard
+    stay, and writing a score again needs only the notes."""
+    for path in [*job.directory.glob("audio.*"), *job.directory.glob("recording.*")]:
+        path.unlink(missing_ok=True)
+
+
+class Jobs:
+    """Runs jobs one at a time, in the order they came in. With a folder, each job is kept in its
+    own subfolder, and the jobs found there are listed again when the page starts."""
+
+    def __init__(self, monthly_limit: float | None, workdir: Path | None = None):
         self.monthly_limit = monthly_limit
+        self.workdir = workdir
         self._jobs: dict[str, WebJob] = {}
         self._queue: queue.Queue[WebJob] = queue.Queue()
         self._lock = threading.Lock()
+        if workdir is not None:
+            for folder in sorted(workdir.iterdir()) if workdir.is_dir() else []:
+                job = load_job(folder) if (folder / JOB_FILE).is_file() else None
+                if job is not None:
+                    self._jobs[job.id] = job
+                    if job.error.startswith("The page was restarted"):
+                        self._save(job)
+                        free_audio(job)
         threading.Thread(target=self._work, name="video2sheet-jobs", daemon=True).start()
+
+    def _save(self, job: WebJob) -> None:
+        if self.workdir is None:
+            return
+        try:
+            save_job(job)
+        except OSError as error:  # a full disk must not stop the job itself
+            print(f"Could not save job {job.id}: {error}", file=sys.stderr)
 
     def add(self, job: WebJob) -> None:
         with self._lock:
             if sum(j.status == "waiting" for j in self._jobs.values()) >= MAX_WAITING:
                 raise ValueError("Too many jobs are waiting already. Try again when one has finished.")
             self._jobs[job.id] = job
+        self._save(job)
         self._queue.put(job)
 
     def get(self, job_id: str) -> WebJob | None:
         with self._lock:
             return self._jobs.get(job_id)
 
-    def recent(self, count: int = 10) -> list[WebJob]:
+    def recent(self, count: int = RECENT) -> list[WebJob]:
         with self._lock:
             return sorted(self._jobs.values(), key=lambda j: j.created, reverse=True)[:count]
 
@@ -235,6 +303,7 @@ class Jobs:
         while True:
             job = self._queue.get()
             job.status = "running"
+            self._save(job)
             try:
                 run_job(job, self.monthly_limit)
             except Exception as error:
@@ -242,6 +311,9 @@ class Jobs:
                 job.error = _explain(error)
                 if job.error.startswith("Something went wrong"):
                     traceback.print_exc()
+            if self.workdir is not None:
+                free_audio(job)
+            self._save(job)
 
 
 def _explain(error: BaseException) -> str:
@@ -858,4 +930,4 @@ def serve(
 
     workdir.mkdir(parents=True, exist_ok=True)
     gate = Gate(password, state=state_home())
-    return Server((host, port), gate, Jobs(monthly_limit), workdir, max_budget, instrument)
+    return Server((host, port), gate, Jobs(monthly_limit, workdir), workdir, max_budget, instrument)
