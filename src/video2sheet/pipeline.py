@@ -78,11 +78,12 @@ def analyze(notes: list[Note], time_signature: str | None = None, bpm: float | N
 def export(
     score: notation.WrittenScore, directory: Path, title: str, subtitle: str
 ) -> tuple[dict[str, Path], list[Path]]:
-    """Write MusicXML, MIDI, PDF, a web page and page images for a score."""
+    """Write MusicXML, MIDI, the score played as sound, PDF, a web page and page images for a score."""
     directory.mkdir(parents=True, exist_ok=True)
     files = {
         "musicxml": score.write_musicxml(directory / "score.musicxml"),
         "midi": score.write_midi(directory / "score.mid"),
+        "audio": score.write_audio(directory / "score.mp3"),
     }
     svgs = render.render_svg(files["musicxml"], title=title, subtitle=subtitle)
     pages = render.write_pages(svgs, directory / "pages")

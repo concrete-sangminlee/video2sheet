@@ -115,7 +115,7 @@ def test_unusual_time_signatures_reuse_the_search(recording):
 def test_whole_job_writes_every_file(recording, tmp_path):
     messages = []
     result = run(str(recording), tmp_path / "out", Choices(model="general", key="C major"), log=messages.append)
-    for name in ("musicxml", "midi", "pdf", "html", "notes", "performance_midi", "summary"):
+    for name in ("musicxml", "midi", "audio", "pdf", "html", "notes", "performance_midi", "summary"):
         assert result.files[name].stat().st_size > 0
     assert result.pages and all(page.exists() for page in result.pages)
     summary = json.loads(result.files["summary"].read_text())

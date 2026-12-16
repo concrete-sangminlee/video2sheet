@@ -1,7 +1,8 @@
 # video2sheet
 
 Turn a music video into sheet music. Give it a YouTube link (or an audio file) and
-it writes a score for piano, for violin, or of the melody alone, as PDF, MusicXML and MIDI.
+it writes a score for piano, for violin, or of the melody alone, as PDF, MusicXML and MIDI,
+and plays the score back so it can be checked by ear.
 
 ![Greensleeves, transcribed from a recording](docs/example-greensleeves.png)
 
@@ -233,9 +234,9 @@ These are simple pieces, rendered rather than recorded. Real videos are harder:
 
 ## Install
 
-Needs Python 3.11 or newer and [ffmpeg](https://ffmpeg.org) (for video links). The
-JavaScript runtime that YouTube downloads need ([Deno](https://deno.com)) is installed
-with it.
+Needs Python 3.11 or newer and [ffmpeg](https://ffmpeg.org) (for video links, and to
+play the score back as MP3). The JavaScript runtime that YouTube downloads need
+([Deno](https://deno.com)) is installed with it.
 
 ```bash
 pip install -e .
@@ -284,6 +285,7 @@ Results go to `output/<name>/`:
 | `score.html` | the same pages in one web page |
 | `score.musicxml` | open this in MuseScore, Sibelius, Dorico or Finale to edit |
 | `score.mid` | the score as written, to listen to |
+| `score.mp3` | the score as written, played back: listen along with the recording to hear a wrong note or rhythm (`score.wav` where ffmpeg is missing) |
 | `report.md` | `make` only: what the agent chose, its confidence, and the bars to check |
 | `performance.mid`, `notes.json` | `quick` only: the notes as played, before they were fitted to bars |
 | `summary.json` | `quick` only: what was detected, and the alternatives that were considered |
@@ -382,8 +384,10 @@ under it writes it again from the same notes with the beats or bar lines placed 
 way, in a few seconds. If they are right at first and go out of step later (often after a
 long held note), give the bar where that starts and how far to move them ("From bar 12:
 two beats later"); each line of the score starts with the number of its first bar. The
-held note is then written at its length in the bar with a fermata over it. The scores stay listed when the page is restarted (they are kept
-in `--workdir`, without the audio, which is deleted once a score is written). It fits a
+held note is then written at its length in the bar with a fermata over it. Under the PDF a
+player plays the score as written, so a wrong note or rhythm can be heard against the
+recording. The scores stay listed when the page is restarted (they are kept in
+`--workdir`, without the recording, which is deleted once a score is written). It fits a
 phone's screen and can be added to its home screen.
 Nothing works until the password is entered. Wrong passwords lock the door for a while,
 a sign-in lasts 12 hours (30 days on a device you ask it to remember), one job runs at a

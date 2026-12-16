@@ -64,6 +64,7 @@ DOWNLOADS = {  # file key -> label, in the order shown
     "musicxml": "MusicXML (open in MuseScore, Sibelius, Dorico, Finale)",
     "midi": "MIDI of the score",
     "html": "Web page of the score",
+    "audio": "The score played back",
     "report": "Agent's report",
     "performance_midi": "MIDI as played",
 }
@@ -452,7 +453,7 @@ button.big,a.big{display:block;width:100%;text-align:center;font-size:1.1rem;pad
 border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
 details{margin-top:1.2em}summary{cursor:pointer;color:var(--accent);font-weight:600}
 button.other{display:block;width:100%;text-align:left;margin-top:.6em;background:transparent;color:var(--accent);
-border:1px solid var(--accent)}
+border:1px solid var(--accent)}audio{display:block;width:100%;margin-top:.4em}
 """
 
 ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
@@ -593,6 +594,9 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
         parts.append("<ul>" + "".join(f"<li>{html.escape(n)}</li>" for n in job.notes) + "</ul>")
     if "pdf" in job.files:
         parts.append(f'<a class="big" href="/jobs/{job.id}/pdf">Open the sheet music (PDF)</a>')
+    if "audio" in job.files:
+        parts.append(f'<p class="hint">Listen to the score as written and compare it with the recording:</p>'
+                     f'<audio controls preload="none" src="/jobs/{job.id}/audio"></audio>')
     others = "".join(
         f'<li><a href="/jobs/{job.id}/{key}" download>{html.escape(label)}</a></li>'
         for key, label in DOWNLOADS.items()
@@ -741,6 +745,26 @@ def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], tu
     return fields, upload
 
 
+def _byte_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """The bytes a Range header asks for, first and last; None for the whole file.
+
+    Raises ValueError when the range lies past the end of the file. Several ranges at once are
+    answered with the whole file, which a server may always do.
+    """
+    match = re.fullmatch(r"\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*", header or "")
+    if match is None or match.groups() == ("", ""):
+        return None
+    first, last = match.groups()
+    if not first:  # the last so many bytes
+        if int(last) == 0 or size == 0:
+            raise ValueError("Nothing to send.")
+        return max(size - int(last), 0), size - 1
+    first, last = int(first), min(int(last), size - 1) if last else size - 1
+    if first >= size or first > last:
+        raise ValueError("The range lies past the end.")
+    return first, last
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -875,9 +899,20 @@ class Handler(BaseHTTPRequestHandler):
             content_type = "application/vnd.recordare.musicxml+xml"
         if content_type.startswith("text/"):
             content_type += "; charset=utf-8"
-        disposition = "inline" if key in ("html", "pdf") else "attachment"  # the PDF opens in the browser
-        return self._send(HTTPStatus.OK, file.read_bytes(), content_type,
-                          [("Content-Disposition", f'{disposition}; filename="{file.name}"')])
+        inline = key in ("html", "pdf", "audio")  # the PDF opens in the browser, the sound plays in the page
+        headers = [("Content-Disposition", f'{"inline" if inline else "attachment"}; filename="{file.name}"'),
+                   ("Accept-Ranges", "bytes")]
+        body = file.read_bytes()
+        try:
+            part = _byte_range(self.headers.get("Range"), len(body))
+        except ValueError:
+            return self._send(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE, b"", content_type,
+                              [*headers, ("Content-Range", f"bytes */{len(body)}")])
+        if part is None:
+            return self._send(HTTPStatus.OK, body, content_type, headers)
+        first, last = part  # a phone's player asks for the sound a piece at a time
+        return self._send(HTTPStatus.PARTIAL_CONTENT, body[first:last + 1], content_type,
+                          [*headers, ("Content-Range", f"bytes {first}-{last}/{len(body)}")])
 
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path

@@ -249,6 +249,42 @@ def test_a_job_runs_and_only_its_files_can_be_downloaded(server, monkeypatch):
         assert call(server, "GET", f"{path}/{other}", cookie=cookie)[0] == 404
 
 
+def test_the_score_can_be_heard_on_the_page(server, monkeypatch):
+    sound = bytes(range(256)) * 40  # stands in for the MP3: what matters is which bytes come back
+
+    def fake_job(job, monthly_limit):
+        (job.directory / "score.pdf").write_bytes(b"%PDF-1.4 fake")
+        (job.directory / "score.mp3").write_bytes(sound)
+        job.files = {"pdf": job.directory / "score.pdf", "audio": job.directory / "score.mp3"}
+        job.status = "done"
+
+    monkeypatch.setattr(web, "run_job", fake_job)
+    cookie = sign_in(server)
+    body, headers = multipart({"link": "https://example.com/v", "kind": "quick"})
+    path = call(server, "POST", "/jobs", body, headers, cookie)[1]["Location"]
+    assert wait_for(server, path, cookie).status == "done"
+
+    page = call(server, "GET", path, cookie=cookie)[2].decode()
+    assert f'<audio controls preload="none" src="{path}/audio"></audio>' in page
+    status, headers, data = call(server, "GET", f"{path}/audio", cookie=cookie)
+    assert status == 200 and data == sound
+    assert headers["Content-Type"] == "audio/mpeg" and headers["Accept-Ranges"] == "bytes"
+    assert headers["Content-Disposition"].startswith("inline")  # plays in the page
+
+    # A phone's player fetches the sound a piece at a time.
+    for asked, first, last in (("bytes=0-1", 0, 1), ("bytes=100-", 100, len(sound) - 1),
+                               ("bytes=-50", len(sound) - 50, len(sound) - 1),
+                               ("bytes=10000-99999", 10000, len(sound) - 1)):
+        status, headers, data = call(server, "GET", f"{path}/audio", headers={"Range": asked}, cookie=cookie)
+        assert status == 206 and data == sound[first:last + 1]
+        assert headers["Content-Range"] == f"bytes {first}-{last}/{len(sound)}"
+    status, headers, _ = call(server, "GET", f"{path}/audio", headers={"Range": "bytes=99999-"}, cookie=cookie)
+    assert status == 416 and headers["Content-Range"] == f"bytes */{len(sound)}"
+    status, _, data = call(server, "GET", f"{path}/audio", headers={"Range": "bytes=0-1,5-9"}, cookie=cookie)
+    assert status == 200 and data == sound  # several pieces at once: the whole file
+    assert call(server, "GET", f"{path}/audio", headers={"Range": "bytes=0-1"})[0] == 303  # not signed in
+
+
 def test_a_real_quick_job_from_an_upload(server, tmp_path):
     recording = tmp_path / "twinkle.wav"
     synth.render(synth.twinkle(bpm=100), recording)
@@ -264,6 +300,8 @@ def test_a_real_quick_job_from_an_upload(server, tmp_path):
     assert status == 200 and data.startswith(b"%PDF")
     status, headers, data = call(server, "GET", response_headers["Location"] + "/html", cookie=cookie)
     assert status == 200 and b"<svg" in data and "inline" in headers["Content-Disposition"]
+    status, headers, data = call(server, "GET", response_headers["Location"] + "/audio", cookie=cookie)
+    assert status == 200 and headers["Content-Type"] in ("audio/mpeg", "audio/x-wav", "audio/wav") and data
 
     # Bar lines in the wrong place: write it again from the same notes with another placing.
     path = response_headers["Location"]

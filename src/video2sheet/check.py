@@ -19,7 +19,8 @@ class Finding:
 
 def _ffmpeg() -> Finding:
     found = shutil.which("ffmpeg")
-    return Finding("ffmpeg", bool(found), found or "not found: install it from https://ffmpeg.org", "video links")
+    return Finding("ffmpeg", bool(found), found or "not found: install it from https://ffmpeg.org",
+                   "video links, and the played-back score as MP3")
 
 
 def _downloader() -> Finding:
