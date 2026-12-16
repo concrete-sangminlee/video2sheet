@@ -101,6 +101,44 @@ class Meter:
         downbeat = (self.downbeat + beats) % self.beats_per_bar
         return Meter(self.beats, self.time_signature, downbeat, self.bpm, self.score, dict(self.details))
 
+    def realigned(self, at: float, beats: int, struck: np.ndarray) -> Meter:
+        """The bar line nearest `at` seconds and every one after it moved `beats` beats later
+        (earlier if negative); the bar lines before it stay where they are.
+
+        A note held past its time (a fermata, a long breath) is counted as if in time, and from
+        there on every bar line is out of step. Moving them later leaves out beats of the bar
+        before, those farthest from any note struck (`struck`, in seconds): the beats the held
+        note was counted with. Moving them earlier adds a beat in the middle of the emptiest
+        beats of that bar instead."""
+        per_bar = self.beats_per_bar
+        if not 0 < abs(beats) < per_bar:
+            limit = "1 beat" if per_bar == 2 else f"1 to {per_bar - 1} beats"
+            raise ValueError(f"Bar lines can be moved by {limit} in {self.time_signature}.")
+        times = np.asarray(self.beats, dtype=float)
+        lines = np.arange(self.downbeat % per_bar, len(times), per_bar)
+        line = int(lines[np.argmin(np.abs(times[lines] - at))])
+        if line < per_bar:  # no whole bar before it: every bar line moves
+            return self.moved(beats)
+        struck = np.asarray(struck, dtype=float)
+
+        def emptiness(points: np.ndarray, spacing: np.ndarray) -> np.ndarray:
+            if not len(struck):
+                return np.full(len(points), np.inf)
+            return np.min(np.abs(points[:, None] - struck[None, :]), axis=1) / spacing
+
+        if beats > 0:
+            window = np.arange(line - per_bar + 1, line + 1)  # after the bar line before, up to this one
+            empty = emptiness(times[window], np.gradient(times)[window])
+            order = sorted(range(len(window)), key=lambda i: (-empty[i], -i))
+            new_times = np.delete(times, window[order[:beats]])
+        else:
+            starts = np.arange(line - per_bar, line)  # the beats of the bar before, as spans to the next beat
+            middles = (times[starts] + times[starts + 1]) / 2
+            empty = emptiness(middles, times[starts + 1] - times[starts])
+            order = sorted(range(len(starts)), key=lambda i: (-empty[i], -i))
+            new_times = np.sort(np.concatenate([times, middles[order[:-beats]]]))
+        return Meter(new_times, self.time_signature, self.downbeat % per_bar, self.bpm, self.score, dict(self.details))
+
     def compared_with(self, shown: Meter) -> str:
         """What changes on the page if this reading is written instead of `shown`, in a few words."""
         quarters, shown_quarters = self.bpm * float(self.beat_quarters), shown.bpm * float(shown.beat_quarters)

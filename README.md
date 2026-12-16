@@ -118,19 +118,27 @@ signature given, as the page does. A note counts if it is heard within 100 ms, o
 with the right pitch where it is played (its place in the bar turned back into time by the
 beats found, within 150 ms); bar lines count within 150 ms:
 
-| | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Bar lines right (F) | After one tap |
-| --- | --- | --- | --- | --- | --- |
-| violin with three winds | 78% | 83% | 32% | 0.33 | 0.47 |
-| violin alone | 85% | 89% | 8% | 0.27 | 0.36 |
-| with three winds, in a room | 72% | 78% | 31% | 0.32 | 0.44 |
-| alone, in a room | 80% | 82% | 7% | 0.20 | 0.34 |
+| | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Bar lines right (F) | After one tap | And two moves from a bar on |
+| --- | --- | --- | --- | --- | --- | --- |
+| violin with three winds | 78% | 83% | 32% | 0.33 | 0.47 | 0.65 |
+| violin alone | 85% | 89% | 8% | 0.27 | 0.36 | 0.55 |
+| with three winds, in a room | 72% | 78% | 31% | 0.32 | 0.44 | 0.59 |
+| alone, in a room | 80% | 82% | 7% | 0.20 | 0.34 | 0.50 |
 
 The notes of a violin alone hold up: nine in ten are written with the right pitch in the
 right place. Under winds that play in the violin's own register and attack with it, a
 third of what is written is theirs, mostly where the note model loses a held violin note
 under them. The bar lines are the weak point: a chorale holds the end of every line (a
-fermata), and the beat drifts away from the bars there; with a piano or a steadier tempo
-they come out much better (above), but rubato does the same on a smaller scale.
+fermata), the held note is counted as if in time, and every bar line after it is out of
+step; with a piano or a steadier tempo they come out much better (above), but rubato does
+the same on a smaller scale. No placing of the whole piece mends that, so the page also
+moves the bar lines from a given bar on, leaving out the beats the held note was counted
+with: two such moves, where a reader sees the bars go wrong, take the bar lines from 0.47
+to 0.65 with the winds and from 0.36 to 0.55 alone (last column). Leaving those beats out
+without being asked was tried and dropped: telling a fermata from a written long note
+took assuming that the phrases end on the same beat each time, as a hymn's do, and even
+kept to long holds that put right bar lines wrong in the rendered violin pieces (with the
+meter given, 2 → 4 of 11 alone).
 
 A held violin note over the piano is split only by a clear attack, which keeps a third or
 more of the piano's stray notes out (written notes not in the melody 26% → 18% in a room,
@@ -147,6 +155,8 @@ These are simple pieces, rendered rather than recorded. Real videos are harder:
   (and the other way round), and free tempo can shift the bar lines. This is what the
   agent in `make` is for; with `quick`, `--time` and `--bpm` fix most cases, and the
   page (or the command) offers other placings of the bar lines to write it again from.
+  A note held past its time (a fermata) puts every later bar line out of step; on the page
+  they can be moved back from that bar on.
 - **Songs with a band or vocals** come out as a rough piano reduction of everything
   that sounds, not as an arrangement.
 - **Each staff has at most two voices.** A note held while others move keeps its length;
@@ -316,7 +326,9 @@ in your shell's history. The second serves http://localhost:8000: a form for a l
 audio file, what to write it for (violin, piano or the melody) and the time signature if
 you know it, more options folded away, and the finished scores. If the bar lines of a quick score are in the wrong place, a tap
 under it writes it again from the same notes with the beats or bar lines placed another
-way, in a few seconds. The scores stay listed when the page is restarted (they are kept
+way, in a few seconds. If they are right at first and go out of step later (often after a
+long held note), give the bar where that starts and how far to move them ("From bar 12:
+two beats later"); each line of the score starts with the number of its first bar. The scores stay listed when the page is restarted (they are kept
 in `--workdir`, without the audio, which is deleted once a score is written). It fits a
 phone's screen and can be added to its home screen.
 Nothing works until the password is entered. Wrong passwords lock the door for a while,

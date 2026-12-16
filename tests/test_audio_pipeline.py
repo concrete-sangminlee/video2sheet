@@ -147,6 +147,16 @@ def test_a_score_is_written_again_from_its_notes_with_other_bar_lines(recording,
     assert back["first_bar_line_s"] == pytest.approx(first.summary["meter"]["first_bar_line_s"], abs=0.08)
     with pytest.raises(ValueError, match="readings"):
         rewrite(first.directory, tmp_path / "bad", Choices(time_signature="4/4", bpm=100, reading=9))
+
+    # From bar 3 on, a beat later: the bars before stay, every later one starts a beat (0.6 s) later.
+    bars = dict(first.summary["bar_starts_s"])
+    at = bars[3]
+    realigned = rewrite(first.directory, tmp_path / "realigned", Choices(time_signature="4/4", bpm=100,
+                                                                         realign=[(at, 1)]))
+    assert realigned.summary["meter"]["realign"] == [[pytest.approx(at, abs=1e-3), 1]]
+    moved = dict(realigned.summary["bar_starts_s"])
+    assert moved[1] == pytest.approx(bars[1]) and moved[2] == pytest.approx(bars[2])
+    assert moved[3] == pytest.approx(bars[3] + 0.6, abs=0.05) and moved[4] == pytest.approx(bars[4] + 0.6, abs=0.05)
     with pytest.raises(ValueError, match="make it again"):
         rewrite(tmp_path / "missing", tmp_path / "bad", Choices())
 

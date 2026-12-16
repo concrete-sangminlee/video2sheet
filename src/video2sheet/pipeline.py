@@ -7,11 +7,13 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 from . import audio as audio_module
 from . import notation, render
 from .harmony import Key, estimate_keys, parse_key
 from .notes import Note, load_notes, save_notes, summarize_notes, write_midi
-from .rhythm import METERS, Meter, estimate_meters
+from .rhythm import METERS, Meter, attacks, estimate_meters
 from .transcribe import options_for, transcribe
 
 READINGS = 5  # how many readings of the rhythm are considered
@@ -39,6 +41,9 @@ class Choices:
     max_minutes: float = audio_module.MAX_MINUTES
     reading: int = 0  # which reading of the rhythm to write: 0 is the best, 1 the next...
     move: int = 0  # then move every bar line this many beats later (earlier if negative)
+    # then, for each (seconds, beats) in turn, move the bar line at that time and every later one
+    # that many beats later (earlier if negative), where a held note put them out of step
+    realign: list[tuple[float, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -164,6 +169,10 @@ def _write(notes: list[Note], heard: dict, directory: Path, choices: Choices, lo
     if not 0 <= choices.reading < len(readings):
         raise ValueError(f"There are only {len(readings)} readings of the rhythm to choose from.")
     meter = readings[choices.reading].moved(choices.move)
+    if choices.realign:
+        struck = np.array([a.time for a in attacks(notes)])
+        for at, beats in choices.realign:
+            meter = meter.realigned(float(at), int(beats), struck)
     key = parse_key(choices.key) if choices.key else analysis.keys[0][0]
 
     log(f"Writing the score: {meter.time_signature}, {key.name}, {meter.bpm:.0f} beats per minute...")
@@ -186,7 +195,13 @@ def _write(notes: list[Note], heard: dict, directory: Path, choices: Choices, lo
     summary = {
         **heard,
         "notes": summarize_notes(notes),
-        "meter": {"reading": choices.reading, "move": choices.move, **meter.summary(notes[0].start)},
+        "meter": {
+            "reading": choices.reading,
+            "move": choices.move,
+            "realign": [[round(float(at), 3), int(beats)] for at, beats in choices.realign],
+            **meter.summary(notes[0].start),
+        },
+        "bar_starts_s": [[number, round(at, 3)] for number, at in score.bar_starts()],
         "other_meters": other_readings(readings, choices.reading, choices.move, notes[0].start),
         "key": key.name,
         "other_keys": [f"{k.name} ({score_:.2f})" for k, score_ in analysis.keys[1:3]],

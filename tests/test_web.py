@@ -253,7 +253,7 @@ def test_a_real_quick_job_from_an_upload(server, tmp_path):
     recording = tmp_path / "twinkle.wav"
     synth.render(synth.twinkle(bpm=100), recording)
     cookie = sign_in(server)
-    body, headers = multipart({"kind": "quick", "model": "general", "title": "Twinkle"},
+    body, headers = multipart({"kind": "quick", "model": "general", "title": "Twinkle", "time_signature": "4/4"},
                               ("twinkle.wav", recording.read_bytes()))
     status, response_headers, _ = call(server, "POST", "/jobs", body, headers, cookie)
     assert status == 303
@@ -283,6 +283,27 @@ def test_a_real_quick_job_from_an_upload(server, tmp_path):
         assert status == 400 and b"can no longer be written again" in page
     assert call(server, "POST", "/jobs/000000000000/again", b"other=0", form, cookie)[0] == 400
     assert call(server, "POST", f"{path}/again", b"other=0", form)[0] == 303  # not signed in: to the sign-in page
+
+    # Out of step from some bar on: move the bar lines from that bar on.
+    page = call(server, "GET", path, cookie=cookie)[2].decode()
+    assert 'name="bar"' in page and '<option value="1">one beat later</option>' in page
+    assert '<option value="-3">three beats earlier</option>' in page
+    status, moved_headers, _ = call(server, "POST", f"{path}/again", b"bar=2&beats=2", form, cookie)
+    assert status == 303
+    moved = wait_for(server, moved_headers["Location"], cookie)
+    assert moved.status == "done", moved.error
+    assert "Written again: from bar 2 on, bar lines two beats later." in moved.notes
+    assert len(moved.options["realign"]) == 1 and moved.options["realign"][0][1] == 2
+    status, twice_headers, _ = call(server, "POST", moved_headers["Location"] + "/again", b"bar=3&beats=-1", form,
+                                    cookie)
+    twice = wait_for(server, twice_headers["Location"], cookie)
+    assert twice.status == "done" and [beats for _, beats in twice.options["realign"]] == [2, -1]
+    status, other_headers, _ = call(server, "POST", twice_headers["Location"] + "/again", b"other=0", form, cookie)
+    assert wait_for(server, other_headers["Location"], cookie).options["realign"] == []  # another reading: afresh
+    for bad, message in ((b"bar=999&beats=1", b"Give the number of a bar"), (b"bar=x&beats=1", b"Give the number"),
+                         (b"bar=2&beats=4", b"can move by 1 to 3 beats"), (b"bar=2&beats=0", b"can move by 1 to 3")):
+        status, _, page = call(server, "POST", f"{path}/again", bad, form, cookie)
+        assert status == 400 and message in page
 
 
 def test_scores_outlive_a_restart_and_their_audio_is_freed(tmp_path, monkeypatch):

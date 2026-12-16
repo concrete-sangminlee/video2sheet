@@ -18,6 +18,9 @@ the page does when that is all that is chosen:
   bars    F-measure of the bar lines with the time signature given (within 150 ms); chorales
           hold the end of each line (a fermata), which the beat has to wait through
   tap     the same for the best of the other placings the page offers under the score
+  fixed   the same after that and up to two moves of the bar lines "from bar N on", each the
+          one a reader would choose (a held note counted as if in time puts every bar line
+          after it out of step, and no placing of the whole piece can mend that)
   alone   the same as bars, with nothing given
 
 Data (not part of this repository): Bach10 v1.1 by Zhiyao Duan and Bryan Pardo, described
@@ -42,12 +45,13 @@ from video2sheet import notation
 from video2sheet.harmony import estimate_keys
 from video2sheet.notes import Note
 from video2sheet.pipeline import READINGS, analyze, other_readings
-from video2sheet.rhythm import Meter, estimate_meters
+from video2sheet.rhythm import Meter, attacks, estimate_meters
 from video2sheet.transcribe import options_for, transcribe
 
 HEARD_WITHIN = 0.1
 WRITTEN_WITHIN = 0.15
 BAR_WITHIN = 0.15
+FIXES = 2  # moves of the bar lines from one bar on, for `fixed`
 
 
 def _violin_rows(folder: Path) -> np.ndarray:
@@ -127,6 +131,22 @@ def bar_f(meter: Meter, truth: np.ndarray) -> float:
     return 2 * precision * recall / (precision + recall)
 
 
+def fixed(meter: Meter, notes: list[Note], truth: np.ndarray, fixes: int = FIXES) -> float:
+    """Bar-line F after up to `fixes` moves "from bar N on", each the best one (as a reader
+    who sees where the bar lines go out of step would choose)."""
+    struck = np.array([a.time for a in attacks(notes)])
+    best = bar_f(meter, truth)
+    for _ in range(fixes):
+        lines = np.asarray(meter.beats)[meter.downbeat % meter.beats_per_bar :: meter.beats_per_bar]
+        moves = [b for b in range(1 - meter.beats_per_bar, meter.beats_per_bar) if b]
+        tried = [meter.realigned(at, beats, struck) for at in lines for beats in moves]
+        score, choice = max(((bar_f(m, truth), m) for m in tried), key=lambda pair: pair[0])
+        if score <= best:
+            break
+        best, meter = score, choice
+    return best
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bach10", type=Path, required=True, help="the Bach10 folder (01-AchGottundHerr, ...)")
@@ -159,21 +179,24 @@ def main() -> None:
         key = estimate_keys(notes)[0][0]
         score = notation.build_score(notes, meter, key, notation.ScoreOptions(arrangement="violin"))
         found, extra = line_scores(score, played)
-        offered = other_readings(readings, 0, 0, notes[0].start)
-        tap = max([bar_f(meter, bar_lines)] + [bar_f(readings[o["reading"]].moved(o["move"]), bar_lines)
-                                               for o in offered])
+        offered = [meter] + [readings[o["reading"]].moved(o["move"])
+                             for o in other_readings(readings, 0, 0, notes[0].start)]
+        placed = max(offered, key=lambda m: bar_f(m, bar_lines))
+        tap = bar_f(placed, bar_lines)
         try:
             alone = bar_f(estimate_meters(notes)[0], bar_lines)
         except ValueError:  # no steady beat found at all
             alone = 0.0
-        rows.append((heard(notes, played), found, extra, bar_f(meter, bar_lines), tap, alone))
+        rows.append((heard(notes, played), found, extra, bar_f(meter, bar_lines), tap,
+                     fixed(placed, notes, bar_lines), alone))
         print(f"{folder.name:30s} heard {rows[-1][0]:.2f}  found {found:.2f}  extra {extra:.2f}  "
-              f"bars {rows[-1][3]:.2f}  tap {tap:.2f}  alone {alone:.2f}")
+              f"bars {rows[-1][3]:.2f}  tap {tap:.2f}  fixed {rows[-1][5]:.2f}  alone {alone:.2f}")
 
     means = np.mean(rows, axis=0)
     title = ("violin alone" if args.solo else "violin with three winds") + (", in a room" if args.room else "")
     print(f"\n{title} ({args.half}, {len(rows)} pieces): heard {means[0]:.3f}   found {means[1]:.3f}   "
-          f"extra {means[2]:.3f}   bars {means[3]:.3f}   tap {means[4]:.3f}   alone {means[5]:.3f}")
+          f"extra {means[2]:.3f}   bars {means[3]:.3f}   tap {means[4]:.3f}   fixed {means[5]:.3f}   "
+          f"alone {means[6]:.3f}")
 
 
 if __name__ == "__main__":
