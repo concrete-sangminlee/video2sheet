@@ -254,8 +254,8 @@ These are simple pieces, rendered rather than recorded. Real videos are harder:
 
 ## Install
 
-Needs Python 3.11 or newer and [ffmpeg](https://ffmpeg.org) (for video links, and to
-play the score back as MP3). The JavaScript runtime that YouTube downloads need
+Needs Python 3.11 or newer and [ffmpeg](https://ffmpeg.org) (for video links, to play
+the score back as MP3, and for the page to keep the recording to hear beside the score). The JavaScript runtime that YouTube downloads need
 ([Deno](https://deno.com)) is installed with it.
 
 ```bash
@@ -405,11 +405,14 @@ way, in a few seconds. If they are right at first and go out of step later (ofte
 long held note), give the bar where that starts and how far to move them ("From bar 12:
 two beats later"); each line of the score starts with the number of its first bar. The
 held note is then written at its length in the bar with a fermata over it. Above the score
-a player plays it as written and marks the bar being played, so a wrong note or rhythm can
-be heard against the recording and found in the score; tap a bar to play from there. The
-scores stay listed when the page is restarted (they are kept in `--workdir`, without the
-recording, which is deleted once a score is written). It fits a phone's screen and can be
-added to its home screen.
+a player plays it as written and marks the bar being played; tap a bar to play from there.
+Two buttons switch it between the score and the recording, and the other goes on from the
+same place in the same bar: play a bar of the recording, switch, and hear whether the score
+says the same, so a wrong note or rhythm can be heard and found. The scores stay listed when
+the page is restarted (they are kept in `--workdir`). The downloaded recording is deleted
+once a score is written, and a small copy of it (mono MP3, about a third of a megabyte a
+minute) is kept for the 20 scores listed on the home page; older scores keep only the score.
+It fits a phone's screen and can be added to its home screen.
 Nothing works until the password is entered. Wrong passwords lock the door for a while,
 a sign-in lasts 12 hours (30 days on a device you ask it to remember), one job runs at a
 time, and agent jobs keep to the monthly limit and to `--max-budget` (default $3) each.

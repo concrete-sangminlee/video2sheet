@@ -53,3 +53,26 @@ def test_written_as_mp3_or_as_wav_without_ffmpeg(tmp_path, monkeypatch):
     back, rate = soundfile.read(wav)
     assert rate == SAMPLE_RATE and len(back) == len(samples)
     assert loudest_frequency(back[: SAMPLE_RATE // 2]) == pytest.approx(440, rel=0.02)
+
+
+def test_a_small_copy_of_the_recording_is_kept_to_hear_beside_the_score(tmp_path, monkeypatch):
+    """A stereo recording becomes a small mono MP3 of the same length; nothing is left behind
+    where ffmpeg is missing or cannot read the file."""
+    seconds = 3.0
+    t = np.arange(int(seconds * 44100)) / 44100
+    stereo = np.stack([np.sin(2 * np.pi * 440 * t), np.sin(2 * np.pi * 660 * t)], axis=1) * 0.3
+    soundfile.write(str(tmp_path / "audio.wav"), stereo, 44100)
+    if sound.shutil.which("ffmpeg"):
+        import librosa
+
+        copy = sound.listening_copy(tmp_path / "audio.wav", tmp_path / "original.mp3")
+        assert copy == tmp_path / "original.mp3"
+        assert copy.stat().st_size < (tmp_path / "audio.wav").stat().st_size / 10
+        back, rate = librosa.load(str(copy), sr=None, mono=False)
+        assert back.ndim == 1 and abs(len(back) / rate - seconds) < 0.1
+        (tmp_path / "notes.txt").write_text("not a recording")
+        assert sound.listening_copy(tmp_path / "notes.txt", tmp_path / "bad.mp3") is None
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["audio.wav", "notes.txt", "original.mp3"]
+    monkeypatch.setattr(sound.shutil, "which", lambda name: None)
+    assert sound.listening_copy(tmp_path / "audio.wav", tmp_path / "other.mp3") is None
+    assert not (tmp_path / "other.mp3").exists()
