@@ -80,8 +80,8 @@ def export(
 ) -> tuple[dict[str, Path], list[Path]]:
     """Write MusicXML, MIDI, the score played as sound, PDF, a web page and page images for a score.
 
-    Next to the sound, `sound.bars_file` keeps when each written bar starts in it, for the web page
-    to follow the score while it plays."""
+    Next to the sound, `sound.bars_file` keeps when each written bar starts in it and in the
+    recording, for the web page to follow the score while either plays."""
     directory.mkdir(parents=True, exist_ok=True)
     files = {
         "musicxml": score.write_musicxml(directory / "score.musicxml"),
@@ -89,7 +89,11 @@ def export(
         "audio": score.write_audio(directory / "score.mp3"),
     }
     sound.bars_file(files["audio"]).write_text(
-        json.dumps({"bar_starts_s": [round(start, 3) for start in score.bar_times()]}), encoding="utf-8"
+        json.dumps({
+            "bar_starts_s": [round(start, 3) for start in score.bar_times()],
+            "recording_s": [round(max(0.0, at), 3) for _, at in score.bar_starts()],
+        }),
+        encoding="utf-8",
     )
     svgs = render.render_svg(files["musicxml"], title=title, subtitle=subtitle)
     pages = render.write_pages(svgs, directory / "pages")

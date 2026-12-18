@@ -3,7 +3,8 @@
 The notes are drawn with a few harmonics and an envelope: bowed and held for a violin part,
 struck and dying away for piano. It is not meant to sound like the instrument, only to let
 a wrong pitch or rhythm be heard. The sound is written as MP3 with ffmpeg, or as WAV where
-ffmpeg is not installed.
+ffmpeg is not installed. A small copy of the recording (`listening_copy`) lets the two be
+heard one after the other, bar by bar.
 """
 
 from __future__ import annotations
@@ -56,6 +57,26 @@ def bars_file(sound: Path) -> Path:
     """Where the start of each written bar in a score's sound is kept, next to the sound
     (written by `pipeline.export`, read by the web page to follow the score as it plays)."""
     return sound.with_suffix(".bars.json")
+
+
+def listening_copy(recording: Path, path: Path, bitrate: str = "48k") -> Path | None:
+    """A small mono MP3 of a recording (or a video's sound), to hear next to the score: about
+    a third of a megabyte a minute. None if ffmpeg is not installed or cannot read it."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    part = path.with_name(f"{path.stem}.part{path.suffix}")
+    command = [ffmpeg, "-nostdin", "-y", "-loglevel", "error", "-i", str(recording), "-vn", "-ac", "1",
+               "-codec:a", "libmp3lame", "-b:a", bitrate, str(part)]
+    try:
+        done = subprocess.run(command, capture_output=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired):
+        done = None
+    if done is None or done.returncode != 0 or not part.is_file() or part.stat().st_size == 0:
+        part.unlink(missing_ok=True)
+        return None
+    part.replace(path)
+    return path
 
 
 def write(samples: np.ndarray, path: Path) -> Path:

@@ -13,6 +13,8 @@ Safety:
 - one job runs at a time, and a few more may wait;
 - `make` jobs keep to their budget and to the monthly limit (spending.py);
 - only the files a job made can be downloaded;
+- a small copy of the recording is kept for the scores listed on the home page, to hear
+  next to the score; older ones lose it;
 - no script runs but the page's own, which follows the score as it plays: the
   Content-Security-Policy names it by its hash.
 """
@@ -34,6 +36,7 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import sys
 import threading
 import time
@@ -42,6 +45,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import pairwise
 from pathlib import Path
 
 PASSWORD_VARIABLE = "V2S_WEB_PASSWORD"
@@ -55,6 +59,7 @@ MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 MAX_WAITING = 3
 RECENT = 20  # scores listed on the home page
 JOB_FILE = "job.json"  # what the page shows of a job, kept in its folder so it outlives a restart
+ORIGINAL = "original.mp3"  # a small copy of a job's recording, to hear next to its score
 COOKIE = "v2s_session"
 AUDIO_SUFFIXES = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".opus", ".aac", ".mp4", ".webm", ".mkv", ".mov"}
 TIME_SIGNATURES = ("2/4", "3/4", "4/4", "6/8", "9/8", "12/8", "2/2", "3/8")
@@ -69,6 +74,7 @@ DOWNLOADS = {  # file key -> label, in the order shown
     "midi": "MIDI of the score",
     "html": "Web page of the score",
     "audio": "The score played back",
+    "original": "The recording",
     "report": "Agent's report",
     "performance_midi": "MIDI as played",
 }
@@ -249,6 +255,36 @@ def load_job(directory: Path) -> WebJob | None:
     return job
 
 
+def keep_recording(job: WebJob) -> None:
+    """Keep a small copy of the recording of a job that wrote a score, to hear one bar of it and
+    then the same bar of the score. A score written again shares the copy of the one it was
+    written from. Without ffmpeg, or on a full disk, the score is there without it."""
+    if "audio" not in job.files:
+        return
+    from . import sound
+
+    target = job.directory / ORIGINAL
+    try:
+        if job.kind == "again":
+            earlier = Path(job.source) / ORIGINAL
+            if not earlier.is_file():
+                return
+            target.unlink(missing_ok=True)
+            try:
+                os.link(earlier, target)  # the same bytes on disk, kept as long as either score keeps it
+            except OSError:
+                shutil.copyfile(earlier, target)
+        else:
+            heard = [*job.directory.glob("audio.*"), *job.directory.glob("recording.*")]
+            heard = [path for path in heard if path.is_file()]
+            if not heard or sound.listening_copy(max(heard, key=lambda path: path.stat().st_size), target) is None:
+                return
+    except OSError as error:
+        print(f"Could not keep the recording of job {job.id}: {error}", file=sys.stderr)
+        return
+    job.files["original"] = target
+
+
 def free_audio(job: WebJob) -> None:
     """Delete the downloaded or uploaded audio of a finished job: the scores and the notes heard
     stay, and writing a score again needs only the notes."""
@@ -274,6 +310,7 @@ class Jobs:
                     if job.error.startswith("The page was restarted"):
                         self._save(job)
                         free_audio(job)
+            self._forget_recordings()
         threading.Thread(target=self._work, name="video2sheet-jobs", daemon=True).start()
 
     def _save(self, job: WebJob) -> None:
@@ -300,6 +337,15 @@ class Jobs:
         with self._lock:
             return sorted(self._jobs.values(), key=lambda j: j.created, reverse=True)[:count]
 
+    def _forget_recordings(self) -> None:
+        """Keep the recordings of the scores listed on the home page only: the scores stay."""
+        with self._lock:
+            listed = {j.id for j in sorted(self._jobs.values(), key=lambda j: j.created, reverse=True)[:RECENT]}
+            older = [j for j in self._jobs.values() if j.id not in listed and "original" in j.files]
+        for job in older:
+            job.files.pop("original").unlink(missing_ok=True)
+            self._save(job)
+
     def ahead_of(self, job: WebJob) -> int:
         with self._lock:
             return sum(j.status in ("waiting", "running") and j.created < job.created for j in self._jobs.values())
@@ -319,6 +365,7 @@ class Jobs:
             if self.workdir is not None:
                 free_audio(job)
             self._save(job)
+            self._forget_recordings()
 
 
 def _explain(error: BaseException) -> str:
@@ -367,6 +414,7 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
             result = pipeline.run(job.source, job.directory, choices, log=log)
         summary = result.summary
         job.files = {k: v for k, v in result.files.items() if k in DOWNLOADS}
+        keep_recording(job)
         meter = summary["meter"]
         job.label = str(summary["title"])[:100] or job.label
         job.headline = (f'{summary["score"]["measures"]} bars, {meter["time_signature"]}, '
@@ -400,6 +448,7 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
         wishes.append(options["hint"])
     made = make(job.source, job.directory, wishes, options["budget"], log, monthly_limit=monthly_limit)
     job.files = {k: v for k, v in made.files.items() if k in DOWNLOADS}
+    keep_recording(job)
     cost = made.outcome.cost if made.outcome else None
     spent = f" Cost: ${cost:.2f} at list prices." if cost is not None else ""
     title = (made.job.settings or {}).get("title") if made.job else None
@@ -459,19 +508,24 @@ details{margin-top:1.2em}summary{cursor:pointer;color:var(--accent);font-weight:
 button.other{display:block;width:100%;text-align:left;margin-top:.6em;background:transparent;color:var(--accent);
 border:1px solid var(--accent)}audio{display:block;width:100%;margin-top:.4em}
 .player{position:sticky;top:0;z-index:1;background:var(--bg);padding:.6em 0 .5em}.player p{margin:0}
+.switch{display:flex;gap:.5em;margin-top:.4em}.switch button{flex:1;margin:0;padding:.45em .6em;
+background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.switch button[aria-pressed=true]{background:var(--accent);color:#fff}
 """
 
 # The only script the page runs (the Content-Security-Policy allows it by its hash, and no
-# other): while the score's sound plays, mark the bar being played in the score below it,
-# bring its line into view when it leaves the frame, and play from a bar when it is tapped.
+# other): while the score's sound or the recording plays, mark the bar being played in the
+# score below it, bring its line into view when it leaves the frame, and play from a bar when
+# it is tapped. Switching between the two goes on from the same place in the same bar.
 # The n-th bar Verovio draws (g.measure) is the n-th written bar; if the counts differ,
 # nothing is marked. Without it the sound still plays.
 _FOLLOW = """
 (function () {
   var sound = document.getElementById("sound"), frame = document.getElementById("score");
-  var starts = ((sound && sound.dataset.bars) || "").split(" ").filter(Boolean).map(Number);
-  if (!frame || !starts.length) return;
-  var boxes = [], now = -1, running = false;
+  function times(text) { return (text || "").split(" ").filter(Boolean).map(Number); }
+  var written = times(sound && sound.dataset.bars), played = times(sound && sound.dataset.played);
+  if (!frame || !written.length) return;
+  var starts = written, boxes = [], now = -1, running = false;
   function bar(time) {
     var low = 0, high = starts.length - 1;
     while (low < high) {
@@ -520,6 +574,33 @@ _FOLLOW = """
       boxes.push(box);
     });
     if (sound.currentTime > 0) mark(bar(sound.currentTime));
+  }
+  function end(list, index) {  // when bar `index` ends: the last one lasts as long as the one before
+    if (index + 1 < list.length) return list[index + 1];
+    return list[index] + (index > 0 ? list[index] - list[index - 1] : 2);
+  }
+  var choice = document.getElementById("source");
+  if (choice && played.length === written.length) {
+    choice.addEventListener("click", function (event) {
+      var button = event.target.closest("button");
+      if (!button || button.getAttribute("aria-pressed") === "true") return;
+      var list = button.dataset.source === "recording" ? played : written;
+      var time = sound.currentTime, index = bar(time), length = end(starts, index) - starts[index];
+      var into = length > 0 ? Math.min(1, Math.max(0, (time - starts[index]) / length)) : 0;
+      var to = list[index] + into * (end(list, index) - list[index]), playing = !sound.paused;
+      choice.querySelectorAll("button").forEach(function (other) {
+        other.setAttribute("aria-pressed", String(other === button));
+      });
+      starts = list;
+      sound.preload = "auto";
+      sound.src = button.dataset.source === "recording" ? sound.dataset.recording : sound.dataset.score;
+      sound.addEventListener("loadedmetadata", function () {
+        sound.currentTime = to;
+        mark(index);
+        if (playing) { var again = sound.play(); if (again) again.catch(function () {}); }
+      }, {once: true});
+      sound.load();
+    });
   }
   sound.addEventListener("play", start);
   sound.addEventListener("seeked", function () { mark(bar(sound.currentTime)); });
@@ -675,19 +756,35 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
     others = "".join(
         f'<li><a href="/jobs/{job.id}/{key}" download>{html.escape(label)}</a></li>'
         for key, label in DOWNLOADS.items()
-        if key in job.files and key not in ("pdf", "html")
+        if key in job.files and key not in ("pdf", "html", "original")
     )
     if others:
         parts.append(f"<details><summary>Other files</summary><ul>{others}</ul></details>")
     parts.append("</div>")
     if shown:
         starts = _bar_times(job) if "audio" in job.files else None
+        played = _bar_times(job, "recording_s") if starts and "original" in job.files else None
+        if played is not None and len(played) != len(starts):
+            played = None
         if "audio" in job.files:
-            hint = ("Listen to the score as written and compare it with the recording. The bar being played is "
-                    "marked; tap a bar to play from there." if starts else
-                    "Listen to the score as written and compare it with the recording:")
+            if played:
+                hint = ("Play the score as written or the recording, and switch between them: the other goes on "
+                        "from the same place in the bar. The bar being played is marked; tap a bar to play it.")
+            elif starts:
+                hint = ("Listen to the score as written and compare it with the recording. The bar being played is "
+                        "marked; tap a bar to play from there.")
+            else:
+                hint = "Listen to the score as written and compare it with the recording:"
             bars = f' data-bars="{" ".join(f"{start:g}" for start in starts)}"' if starts else ""
-            parts.append(f'<div class="player"><p class="hint">{hint}</p>'
+            switch = ""
+            if played:
+                bars += (f' data-played="{" ".join(f"{start:g}" for start in played)}"'
+                         f' data-score="/jobs/{job.id}/audio" data-recording="/jobs/{job.id}/original"')
+                switch = ('<div class="switch" id="source" role="group" aria-label="What to play">'
+                          '<button type="button" data-source="score" aria-pressed="true">The score</button>'
+                          '<button type="button" data-source="recording" aria-pressed="false">The recording</button>'
+                          '</div>')
+            parts.append(f'<div class="player"><p class="hint">{hint}</p>{switch}'
                          f'<audio id="sound" controls preload="none" src="/jobs/{job.id}/audio"{bars}></audio></div>')
         parts.append(f'<iframe id="score" src="/jobs/{job.id}/html" title="The score"></iframe>')
         if starts:
@@ -711,16 +808,19 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
 _COUNTS = {1: "one beat", 2: "two beats", 3: "three beats", 4: "four beats", 5: "five beats"}
 
 
-def _bar_times(job: WebJob) -> list[float] | None:
-    """When each written bar starts in the score's sound (seconds), or None if that is not known."""
+def _bar_times(job: WebJob, key: str = "bar_starts_s") -> list[float] | None:
+    """When each written bar starts in the score's sound (seconds), or with `key="recording_s"`
+    in the recording; None if that is not known."""
     from .sound import bars_file
 
     try:
-        starts = json.loads(bars_file(job.files["audio"]).read_text(encoding="utf-8"))["bar_starts_s"]
+        starts = json.loads(bars_file(job.files["audio"]).read_text(encoding="utf-8"))[key]
         starts = [float(start) for start in starts]
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return starts if starts and all(math.isfinite(start) for start in starts) else None
+    if not starts or not all(math.isfinite(start) for start in starts):
+        return None
+    return starts if all(a <= b for a, b in pairwise(starts)) else None
 
 
 def _bar_lines(job: WebJob) -> tuple[list[tuple[int, float]], int] | None:
@@ -996,7 +1096,7 @@ class Handler(BaseHTTPRequestHandler):
             content_type = "application/vnd.recordare.musicxml+xml"
         if content_type.startswith("text/"):
             content_type += "; charset=utf-8"
-        inline = key in ("html", "pdf", "audio")  # the PDF opens in the browser, the sound plays in the page
+        inline = key in ("html", "pdf", "audio", "original")  # the PDF opens in the browser, sound plays in the page
         headers = [("Content-Disposition", f'{"inline" if inline else "attachment"}; filename="{file.name}"'),
                    ("Accept-Ranges", "bytes")]
         body = file.read_bytes()

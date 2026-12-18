@@ -104,7 +104,8 @@ To move to a new version of video2sheet, run `git pull`, then
 the `data` volume through both, and the page lists the earlier scores again when it
 starts. A job that was cut off by the restart is marked so; make it again. The
 downloaded audio is deleted as soon as a score is written, so each score takes about a
-megabyte.
+megabyte, and a small copy of the recording (about a third of a megabyte a minute) is kept
+for the 20 most recent scores, to hear beside them.
 
 Instead of Tailscale, a [named Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/)
 pointed at `http://localhost:8000` also gives a fixed address, on a domain of your own.

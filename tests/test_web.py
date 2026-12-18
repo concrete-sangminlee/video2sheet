@@ -11,6 +11,7 @@ import time
 import uuid
 
 import pytest
+import soundfile
 
 import synth
 from video2sheet import sound, web
@@ -321,6 +322,83 @@ def test_the_page_follows_the_score_as_it_plays(server, monkeypatch, with_bars):
     assert f"script-src 'sha256-{digest}'" in headers["Content-Security-Policy"]
 
 
+def test_the_recording_and_the_score_can_be_heard_in_turn(server, monkeypatch):
+    """A small copy of the recording is kept beside the score, with when each bar starts in it,
+    so the page can switch between the two at the same bar. A score written again shares it, and
+    only the scores listed on the home page keep theirs."""
+    def copy(recording, path):
+        path.write_bytes(b"ID3 small copy of " + recording.read_bytes())
+        return path
+
+    monkeypatch.setattr(sound, "listening_copy", copy)
+
+    def fake_job(job, monthly_limit):
+        if job.kind != "again":
+            (job.directory / "audio.webm").write_bytes(b"the downloaded recording")
+        for name, data in (("score.html", b"<svg></svg>"), ("score.mp3", b"ID3 fake")):
+            (job.directory / name).write_bytes(data)
+        sound.bars_file(job.directory / "score.mp3").write_text(
+            json.dumps({"bar_starts_s": [0, 2.4, 4.8], "recording_s": [1.5, 3.9, 6.1]}))
+        job.files = {"html": job.directory / "score.html", "audio": job.directory / "score.mp3"}
+        web.keep_recording(job)
+        job.status = "done"
+
+    monkeypatch.setattr(web, "run_job", fake_job)
+    cookie = sign_in(server)
+    body, headers = multipart({"link": "https://example.com/v", "kind": "quick"})
+    path = call(server, "POST", "/jobs", body, headers, cookie)[1]["Location"]
+    job = wait_for(server, path, cookie)
+    assert job.status == "done" and job.files["original"] == job.directory / web.ORIGINAL
+
+    status, headers, page = call(server, "GET", path, cookie=cookie)
+    page = page.decode()
+    assert (f'data-bars="0 2.4 4.8" data-played="1.5 3.9 6.1" data-score="{path}/audio" '
+            f'data-recording="{path}/original"') in page
+    assert 'data-source="score" aria-pressed="true">The score</button>' in page
+    assert 'data-source="recording" aria-pressed="false">The recording</button>' in page
+    assert "switch between them" in page and ">The recording</a>" not in page  # not among the files to save
+    script = re.findall(r"<script>(.*?)</script>", page, re.DOTALL)[0]
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in headers["Content-Security-Policy"]
+    status, headers, data = call(server, "GET", f"{path}/original", cookie=cookie)
+    assert status == 200 and data == b"ID3 small copy of the downloaded recording"
+    assert headers["Content-Type"] == "audio/mpeg" and headers["Content-Disposition"].startswith("inline")
+    status, _, data = call(server, "GET", f"{path}/original", headers={"Range": "bytes=0-2"}, cookie=cookie)
+    assert status == 206 and data == b"ID3"
+    for _ in range(50):  # the download itself goes once the job is over
+        if not (job.directory / "audio.webm").exists():
+            break
+        time.sleep(0.1)
+    assert not (job.directory / "audio.webm").exists()
+
+    # Written again from the same notes: the same recording, not a second copy of it.
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    job.others = [{"reading": 0, "move": 1, "label": "Bar lines one beat later"}]
+    again_path = call(server, "POST", f"{path}/again", b"other=0", form, cookie)[1]["Location"]
+    again = wait_for(server, again_path, cookie)
+    assert again.files["original"].read_bytes() == job.files["original"].read_bytes()
+    assert again.files["original"].stat().st_ino == job.files["original"].stat().st_ino
+
+    # Bars counted differently in the recording than in the score: the score's sound only.
+    sound.bars_file(again.files["audio"]).write_text(json.dumps({"bar_starts_s": [0, 2.4], "recording_s": [1.5]}))
+    page = call(server, "GET", again_path, cookie=cookie)[2].decode()
+    assert 'data-bars="0 2.4"></audio>' in page and 'id="source"' not in page
+
+    # Older than the scores listed on the home page: the recording goes, the score stays.
+    monkeypatch.setattr(web, "RECENT", 2)
+    body, headers = multipart({"link": "https://example.com/w", "kind": "quick"})
+    newest = wait_for(server, call(server, "POST", "/jobs", body, headers, cookie)[1]["Location"], cookie)
+    for _ in range(50):
+        if "original" not in job.files:
+            break
+        time.sleep(0.1)
+    assert "original" not in job.files and not (job.directory / web.ORIGINAL).exists()
+    assert "original" in again.files and "original" in newest.files and "html" in job.files
+    assert call(server, "GET", f"{path}/original", cookie=cookie)[0] == 404
+    page = call(server, "GET", path, cookie=cookie)[2].decode()
+    assert 'data-bars="0 2.4 4.8"></audio>' in page and 'id="source"' not in page
+
+
 def test_a_real_quick_job_from_an_upload(server, tmp_path):
     recording = tmp_path / "twinkle.wav"
     synth.render(synth.twinkle(bpm=100), recording)
@@ -338,6 +416,13 @@ def test_a_real_quick_job_from_an_upload(server, tmp_path):
     assert status == 200 and b"<svg" in data and "inline" in headers["Content-Disposition"]
     status, headers, data = call(server, "GET", response_headers["Location"] + "/audio", cookie=cookie)
     assert status == 200 and headers["Content-Type"] in ("audio/mpeg", "audio/x-wav", "audio/wav") and data
+    # Each bar's start in the score's sound and in the recording, and a small copy of the recording.
+    bars = json.loads(sound.bars_file(job.files["audio"]).read_text())
+    assert len(bars["recording_s"]) == len(bars["bar_starts_s"]) > 1
+    assert bars["recording_s"] == sorted(bars["recording_s"]) and bars["recording_s"][0] >= 0
+    assert bars["recording_s"][-1] < soundfile.info(str(recording)).duration
+    assert ("original" in job.files) == bool(sound.shutil.which("ffmpeg"))
+    assert not (job.directory / "recording.wav").exists()
 
     # Bar lines in the wrong place: write it again from the same notes with another placing.
     path = response_headers["Location"]
