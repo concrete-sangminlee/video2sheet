@@ -80,10 +80,10 @@ the Opus audio coding a video site stores:
 
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
-| violin with piano | 91% | 95% | 2% | 91% | 8 / 11 |
-| violin alone | 93% | 96% | 0% | 92% | 7 / 11 |
-| violin with piano, in a room | 84% | 88% | 8% | 82% | 8 / 11 |
-| violin alone, in a room | 85% | 88% | 2% | 83% | 6 / 11 |
+| violin with piano | 91% | 96% | 2% | 93% | 8 / 11 |
+| violin alone | 93% | 98% | 0% | 94% | 7 / 11 |
+| violin with piano, in a room | 84% | 88% | 9% | 83% | 8 / 11 |
+| violin alone, in a room | 85% | 88% | 2% | 84% | 6 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
 single-line evidence above. Its bar lines usually still need `--time` and `--bpm`, and
@@ -122,10 +122,10 @@ in a row, both written right, that stand as many beats apart as in the score:
 
 | | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Rhythm right | Bar lines right (F) | After one tap | And two moves from a bar on |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| violin with three winds | 80% | 85% | 27% | 68% | 0.31 | 0.46 | 0.65 |
+| violin with three winds | 80% | 86% | 27% | 69% | 0.31 | 0.46 | 0.65 |
 | violin alone | 88% | 92% | 8% | 74% | 0.23 | 0.33 | 0.53 |
-| with three winds, in a room | 73% | 79% | 26% | 70% | 0.32 | 0.44 | 0.59 |
-| alone, in a room | 80% | 82% | 7% | 78% | 0.18 | 0.32 | 0.51 |
+| with three winds, in a room | 73% | 80% | 26% | 70% | 0.32 | 0.44 | 0.59 |
+| alone, in a room | 80% | 83% | 8% | 78% | 0.18 | 0.32 | 0.51 |
 
 The notes of a violin alone hold up: nine in ten are written with the right pitch in the
 right place. Under winds that play in the violin's own register and attack with it,
@@ -161,7 +161,7 @@ notes in the Bach10 chorales, 25 of 50 are found with the winds (was 14) and 31 
 (was 0 and 2). On the chorales, written with the right pitch in the right place
 83% → 84% with the winds and 89% → 91% alone; in the violin benchmark 94% → 95% with the
 piano, 86% → 88% in a room, right length 79% → 83% in a room, and a violin alone no longer
-gets a stray note (4% → 0%; its 96% in the table is over the pieces whose bar lines
+gets a stray note (4% → 0%; its 96% then was over the pieces whose bar lines
 match, one fewer than before). The cost is in the bar lines. A chorale has only 36 to 40
 violin notes, and one more found can tip the reading of the beat: with the time signature
 given 0.33 → 0.31 with the winds, 0.27 → 0.23 alone and 0.20 → 0.18 alone in a room;
@@ -171,6 +171,24 @@ alone (0.50 → 0.51 alone in a room); with nothing given 0.28 → 0.22 alone an
 lines of Ode to Joy played alone now land a beat off (the choice between the two placings
 was nearly even before), which one tap on "Bar lines one beat later" puts right. A long
 note bowed again in the middle, as players do in a fermata, is split too.
+
+A shallower dip may be the bow or only the room. Several signs are now weighed together:
+how far every harmonic dips, how far the sound comes back after it, and whether the note
+model half hears an attack there, against how much the recording's own held notes waver.
+A dip that passes is kept on the note, and the score plays the note anew there only where
+it falls within a tenth of a beat of a beat, as a repeated note is bowed; off the beat the
+note stays held. Repeated notes found: in the violin benchmark 9 → 13 of 30 with the piano
+and 13 → 16 alone (6 and 5 in a room, as before); in the chorales 25 → 29 of 50 with the
+winds, 10 → 14 with the winds in a room and 9 → 11 alone in a room (31 alone, as before).
+In the violin benchmark written in the right place 95% → 96% with the piano and
+96% → 98% alone, right length 91% → 93%, 92% → 94%, and 82% → 83% and 83% → 84% in a
+room; on the chorales right pitch and place 85% → 86% with the winds, 79% → 80% and
+82% → 83% in a room, and the rhythm 68% → 69% with the winds. The cost is in a room,
+where a held note's swell can still fall on a beat: written notes not in the melody
+8% → 9% with the piano in a room, and on the chorales 7% → 8% alone in a room (on the
+held-out half 6.7% → 7.4% alone and 23.0% → 23.4% with the winds in a room). Letting the
+fainter dips split a note wherever they fall was tried first and dropped: it found more,
+but with the winds in a room the rhythm fell from 70% to 59%.
 
 Winds or strings in the violin's register move under its notes: a note of theirs starts
 while the violin's note still sounds and goes on under the violin's next one. Starting
@@ -221,14 +239,16 @@ These are simple pieces, rendered rather than recorded. Real videos are harder:
   every instrument as a piano. It also listens for a violin: a pitch
   the line leaves and comes back to is a new note, even while the first one still rings,
   but over an accompaniment only a clear attack splits a held note; where the sound of a
-  held top note dips in every harmonic at once, the bow turned and a new note starts.
+  held top note dips in every harmonic at once, the bow turned and a new note starts (where
+  it dips less, only on a beat).
   No bowings or fingerings.
 - **A note repeated on the same pitch** is still often heard as one long note: the note
   model hardly marks the change of bow, and the dip in the sound as the bow turns, which a
   violin part listens for, is often too shallow, above all in a room, where the echo fills
-  it. Of the 30 such notes in the violin benchmark 9 to 13 are found clean, 5 to 6 in a
-  room; of the 50 in the Bach10 chorales, 25 to 31 clean and 9 to 10 in a room. A long note
-  re-bowed in the middle is written as two.
+  it. Of the 30 such notes in the violin benchmark 13 to 16 are found clean, 5 to 6 in a
+  room; of the 50 in the Bach10 chorales, 29 to 31 clean and 11 to 14 in a room. A long
+  note re-bowed in the middle is written as two, and in a room now and then a held note
+  whose sound swells on a beat is too.
 - No dynamics, pedal marks, fingering or lyrics.
 - Nothing here has been checked against a real YouTube download yet (see below).
 

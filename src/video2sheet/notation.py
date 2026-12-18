@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -434,6 +435,7 @@ _EARLY_SECONDS = 0.15  # how far ahead of a violin's soft attack the accompanime
 _JOIN_OVERLAP = 0.05  # seconds a note must sound under each of two joined line notes to be taken as under the join
 _JOIN_GAP = 0.1  # seconds two line notes may lie apart and still be joined (a bow change, a legato move)
 _JOIN_BELOW = 3  # semitones (a minor third) a note under a join lies below both line notes
+_CHANGE_ON_BEAT = 0.1  # beats from a beat within which a faint bow change (Note.changes) starts a new note
 
 
 def _staff_events(
@@ -580,9 +582,25 @@ def _two_voices(spans: list[tuple[Fraction, Fraction, tuple[int, ...]]]) -> list
     return sorted(events, key=lambda e: (e.start, e.voice))
 
 
+def _split_at_bow_changes(notes: list[Note], meter: Meter) -> list[Note]:
+    """Play a note anew at each faint bow change it holds that falls on a beat. A repeated note
+    is bowed on a beat; a held note's sound wavers in a room, and a long note's swell may look
+    like a change, anywhere, so a change off the beat stays part of the held note."""
+    split = []
+    for n in notes:
+        cuts = [
+            t for t in n.changes
+            if meter.beats[0] <= t <= meter.beats[-1]
+            and abs((p := float(meter.position(t))) - round(p)) <= _CHANGE_ON_BEAT
+        ]
+        edges = [n.start, *cuts, n.end]
+        split.extend(Note(a, b, n.pitch, n.velocity) for a, b in pairwise(edges) if b > a)
+    return split
+
+
 def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[list[list[Event]], dict]:
     """Quantize the notes and lay them out on the staves."""
-    notes = [n for n in notes if n.velocity >= options.min_velocity]
+    notes = [n for n in _split_at_bow_changes(notes, meter) if n.velocity >= options.min_velocity]
     if options.transpose:
         notes = [Note(n.start, n.end, n.pitch + options.transpose, n.velocity) for n in notes]
         notes = [n for n in notes if 21 <= n.pitch <= 108]
