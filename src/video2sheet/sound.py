@@ -52,6 +52,12 @@ def synthesize(notes: list[tuple[float, float, int]], instrument: str = "piano")
     return (out * (_PEAK / peak if peak > 0 else 0.0)).astype(np.float32)
 
 
+def bars_file(sound: Path) -> Path:
+    """Where the start of each written bar in a score's sound is kept, next to the sound
+    (written by `pipeline.export`, read by the web page to follow the score as it plays)."""
+    return sound.with_suffix(".bars.json")
+
+
 def write(samples: np.ndarray, path: Path) -> Path:
     """Write the samples next to `path` (its suffix is replaced): MP3 if ffmpeg can make one,
     else WAV. Returns the file written."""

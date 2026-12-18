@@ -12,11 +12,14 @@ Safety:
   password, so changing the password signs everyone out;
 - one job runs at a time, and a few more may wait;
 - `make` jobs keep to their budget and to the monthly limit (spending.py);
-- only the files a job made can be downloaded.
+- only the files a job made can be downloaded;
+- no script runs but the page's own, which follows the score as it plays: the
+  Content-Security-Policy names it by its hash.
 """
 
 from __future__ import annotations
 
+import base64
 import email.parser
 import email.policy
 import functools
@@ -25,6 +28,7 @@ import hmac
 import html
 import ipaddress
 import json
+import math
 import mimetypes
 import os
 import queue
@@ -454,7 +458,77 @@ border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font
 details{margin-top:1.2em}summary{cursor:pointer;color:var(--accent);font-weight:600}
 button.other{display:block;width:100%;text-align:left;margin-top:.6em;background:transparent;color:var(--accent);
 border:1px solid var(--accent)}audio{display:block;width:100%;margin-top:.4em}
+.player{position:sticky;top:0;z-index:1;background:var(--bg);padding:.6em 0 .5em}.player p{margin:0}
 """
+
+# The only script the page runs (the Content-Security-Policy allows it by its hash, and no
+# other): while the score's sound plays, mark the bar being played in the score below it,
+# bring its line into view when it leaves the frame, and play from a bar when it is tapped.
+# The n-th bar Verovio draws (g.measure) is the n-th written bar; if the counts differ,
+# nothing is marked. Without it the sound still plays.
+_FOLLOW = """
+(function () {
+  var sound = document.getElementById("sound"), frame = document.getElementById("score");
+  var starts = ((sound && sound.dataset.bars) || "").split(" ").filter(Boolean).map(Number);
+  if (!frame || !starts.length) return;
+  var boxes = [], now = -1, running = false;
+  function bar(time) {
+    var low = 0, high = starts.length - 1;
+    while (low < high) {
+      var middle = (low + high + 1) >> 1;
+      if (starts[middle] <= time + 0.02) low = middle; else high = middle - 1;
+    }
+    return low;
+  }
+  function mark(index) {
+    if (index === now || !boxes.length) return;
+    if (now >= 0) boxes[now].setAttribute("fill-opacity", "0");
+    now = index;
+    if (now < 0) return;
+    boxes[now].setAttribute("fill-opacity", "0.18");
+    var view = frame.contentWindow, edge = boxes[now].getBoundingClientRect();
+    if (edge.top < 0 || edge.bottom > view.innerHeight) {
+      view.scrollBy({top: edge.top - view.innerHeight / 5, behavior: "smooth"});
+    }
+  }
+  function tick() {
+    if (sound.ended) { running = false; mark(-1); return; }
+    mark(bar(sound.currentTime));
+    if (sound.paused) running = false; else requestAnimationFrame(tick);
+  }
+  function start() {
+    if (!running) { running = true; requestAnimationFrame(tick); }
+  }
+  function ready() {
+    var page = frame.contentDocument, measures = page ? page.querySelectorAll("g.measure") : [];
+    if (boxes.length || measures.length !== starts.length) return;
+    measures.forEach(function (measure, index) {
+      var size = measure.getBBox(), box = page.createElementNS("http://www.w3.org/2000/svg", "rect");
+      box.setAttribute("x", size.x); box.setAttribute("y", size.y);
+      box.setAttribute("width", size.width); box.setAttribute("height", size.height);
+      box.setAttribute("fill", "#2a5bd7"); box.setAttribute("fill-opacity", "0");
+      box.style.stroke = "none";  // Verovio's style outlines every rect
+      box.setAttribute("pointer-events", "all");
+      measure.insertBefore(box, measure.firstChild);
+      measure.style.cursor = "pointer";
+      measure.addEventListener("click", function () {
+        sound.currentTime = starts[index];
+        mark(index);
+        var playing = sound.play();
+        if (playing) playing.catch(function () {});
+      });
+      boxes.push(box);
+    });
+    if (sound.currentTime > 0) mark(bar(sound.currentTime));
+  }
+  sound.addEventListener("play", start);
+  sound.addEventListener("seeked", function () { mark(bar(sound.currentTime)); });
+  sound.addEventListener("ended", function () { mark(-1); });
+  frame.addEventListener("load", ready);
+  if (frame.contentDocument && frame.contentDocument.readyState === "complete") ready();
+})();
+"""
+_FOLLOW_HASH = "sha256-" + base64.b64encode(hashlib.sha256(_FOLLOW.encode()).digest()).decode()
 
 ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 <rect width="512" height="512" fill="#2a5bd7"/>
@@ -594,7 +668,8 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
         parts.append("<ul>" + "".join(f"<li>{html.escape(n)}</li>" for n in job.notes) + "</ul>")
     if "pdf" in job.files:
         parts.append(f'<a class="big" href="/jobs/{job.id}/pdf">Open the sheet music (PDF)</a>')
-    if "audio" in job.files:
+    shown = "html" in job.files and not running  # the score, under the card
+    if "audio" in job.files and not shown:
         parts.append(f'<p class="hint">Listen to the score as written and compare it with the recording:</p>'
                      f'<audio controls preload="none" src="/jobs/{job.id}/audio"></audio>')
     others = "".join(
@@ -605,8 +680,18 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
     if others:
         parts.append(f"<details><summary>Other files</summary><ul>{others}</ul></details>")
     parts.append("</div>")
-    if "html" in job.files and not running:
-        parts.append(f'<iframe src="/jobs/{job.id}/html" title="The score"></iframe>')
+    if shown:
+        starts = _bar_times(job) if "audio" in job.files else None
+        if "audio" in job.files:
+            hint = ("Listen to the score as written and compare it with the recording. The bar being played is "
+                    "marked; tap a bar to play from there." if starts else
+                    "Listen to the score as written and compare it with the recording:")
+            bars = f' data-bars="{" ".join(f"{start:g}" for start in starts)}"' if starts else ""
+            parts.append(f'<div class="player"><p class="hint">{hint}</p>'
+                         f'<audio id="sound" controls preload="none" src="/jobs/{job.id}/audio"{bars}></audio></div>')
+        parts.append(f'<iframe id="score" src="/jobs/{job.id}/html" title="The score"></iframe>')
+        if starts:
+            parts.append(f"<script>{_FOLLOW}</script>")
     if job.status == "done" and job.others:
         buttons = "".join(
             f'<button name="other" value="{number}" class="other">{html.escape(other["label"])}</button>'
@@ -624,6 +709,18 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
 
 
 _COUNTS = {1: "one beat", 2: "two beats", 3: "three beats", 4: "four beats", 5: "five beats"}
+
+
+def _bar_times(job: WebJob) -> list[float] | None:
+    """When each written bar starts in the score's sound (seconds), or None if that is not known."""
+    from .sound import bars_file
+
+    try:
+        starts = json.loads(bars_file(job.files["audio"]).read_text(encoding="utf-8"))["bar_starts_s"]
+        starts = [float(start) for start in starts]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return starts if starts and all(math.isfinite(start) for start in starts) else None
 
 
 def _bar_lines(job: WebJob) -> tuple[list[tuple[int, float]], int] | None:
@@ -827,8 +924,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'none'; "
-            "frame-ancestors 'self'; form-action 'self'",
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "
+            f"script-src '{_FOLLOW_HASH}'; frame-ancestors 'self'; form-action 'self'",
         )
         for name, value in headers:
             self.send_header(name, value)

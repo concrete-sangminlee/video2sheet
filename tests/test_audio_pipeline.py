@@ -5,7 +5,7 @@ import pytest
 
 import synth
 from pieces import BY_NAME
-from video2sheet import audio, cli, render
+from video2sheet import audio, cli, render, sound
 from video2sheet.audio import AudioError, is_url, local_audio, parse_time
 from video2sheet.harmony import parse_key
 from video2sheet.notation import ScoreOptions, build_score
@@ -119,6 +119,10 @@ def test_whole_job_writes_every_file(recording, tmp_path):
         assert result.files[name].stat().st_size > 0
     assert result.pages and all(page.exists() for page in result.pages)
     summary = json.loads(result.files["summary"].read_text())
+    # The page marks the bar being played: one start time in the sound for each bar drawn.
+    starts = json.loads(sound.bars_file(result.files["audio"]).read_text())["bar_starts_s"]
+    drawn = result.files["html"].read_text().count('class="measure"')
+    assert len(starts) == drawn == summary["score"]["measures"] and starts == sorted(starts) and starts[0] == 0
     assert summary["title"] == "Twinkle Twinkle"
     assert summary["key"] == "C major"
     assert summary["meter"]["time_signature"] in ("4/4", "2/4")

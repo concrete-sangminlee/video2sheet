@@ -1,8 +1,11 @@
 """The password-protected web page, driven over real HTTP on a free port."""
 
+import base64
+import hashlib
 import html
 import http.client
 import json
+import re
 import threading
 import time
 import uuid
@@ -10,7 +13,7 @@ import uuid
 import pytest
 
 import synth
-from video2sheet import web
+from video2sheet import sound, web
 
 PASSWORD = "correct horse battery"
 
@@ -148,7 +151,9 @@ def test_signing_in_and_out(server):
     cookie = sign_in(server)
     status, headers, page = call(server, "GET", "/", cookie=cookie)
     assert status == 200 and b"Make the score" in page
-    assert "script-src 'none'" in headers["Content-Security-Policy"]
+    policy = dict(rule.strip().split(" ", 1) for rule in headers["Content-Security-Policy"].split(";"))
+    assert policy["script-src"] == f"'{web._FOLLOW_HASH}'"  # no script runs but the page's own, by its hash
+    assert b"<script" not in page
     assert call(server, "POST", "/logout", cookie=cookie)[0] == 303
     assert b'type="password"' in call(server, "GET", "/", cookie=cookie)[2]
 
@@ -283,6 +288,37 @@ def test_the_score_can_be_heard_on_the_page(server, monkeypatch):
     status, _, data = call(server, "GET", f"{path}/audio", headers={"Range": "bytes=0-1,5-9"}, cookie=cookie)
     assert status == 200 and data == sound  # several pieces at once: the whole file
     assert call(server, "GET", f"{path}/audio", headers={"Range": "bytes=0-1"})[0] == 303  # not signed in
+
+
+@pytest.mark.parametrize("with_bars", [True, False])
+def test_the_page_follows_the_score_as_it_plays(server, monkeypatch, with_bars):
+    def fake_job(job, monthly_limit):
+        for name, data in (("score.html", b"<svg></svg>"), ("score.mp3", b"ID3 fake")):
+            (job.directory / name).write_bytes(data)
+        if with_bars:
+            sound.bars_file(job.directory / "score.mp3").write_text(json.dumps({"bar_starts_s": [0, 2.4, 4.8]}))
+        job.files = {"html": job.directory / "score.html", "audio": job.directory / "score.mp3"}
+        job.status = "done"
+
+    monkeypatch.setattr(web, "run_job", fake_job)
+    cookie = sign_in(server)
+    body, headers = multipart({"link": "https://example.com/v", "kind": "quick"})
+    path = call(server, "POST", "/jobs", body, headers, cookie)[1]["Location"]
+    assert wait_for(server, path, cookie).status == "done"
+
+    status, headers, page = call(server, "GET", path, cookie=cookie)
+    page = page.decode()
+    assert status == 200 and f'<iframe id="score" src="{path}/html"' in page
+    scripts = re.findall(r"<script>(.*?)</script>", page, re.DOTALL)
+    if not with_bars:  # an older score: the sound plays, nothing is marked
+        assert f'<audio id="sound" controls preload="none" src="{path}/audio"></audio>' in page and not scripts
+        return
+    assert f'<audio id="sound" controls preload="none" src="{path}/audio" data-bars="0 2.4 4.8"></audio>' in page
+    assert "tap a bar to play from there" in page
+    # The browser runs the page's script only if its hash is the one the policy names.
+    assert len(scripts) == 1
+    digest = base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in headers["Content-Security-Policy"]
 
 
 def test_a_real_quick_job_from_an_upload(server, tmp_path):
