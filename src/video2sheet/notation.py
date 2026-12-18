@@ -126,6 +126,17 @@ class WrittenScore:
         notes = [note for staff in self.played() for note in staff]
         return sound.write(sound.synthesize(notes, self.instrument), path)
 
+    def bar_times(self) -> list[float]:
+        """When each written bar starts in the score played back (`played`, `write_audio`), in
+        seconds. The sound starts with the first note, so a bar that begins before it starts at 0."""
+        if not self.bars or not any(self.staves):
+            return []
+        origin = _first_bar(self.staves, self.meter)
+        bar = self.meter.beats_per_bar * self.meter.beat_quarters
+        seconds_per_quarter = 60.0 / self.quarter_bpm
+        return [max(0.0, float(origin + index * bar - self._origin) * seconds_per_quarter)
+                for index in range(len(self.bars[0]))]
+
     def bar_starts(self) -> list[tuple[int, float]]:
         """Each written bar's number and the time in the recording (seconds) of its bar line."""
         origin = _first_bar(self.staves, self.meter) if any(self.staves) else Fraction(0)

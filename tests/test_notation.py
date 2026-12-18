@@ -1,4 +1,5 @@
 import itertools
+from collections import Counter
 from fractions import Fraction as F
 
 import numpy as np
@@ -404,3 +405,34 @@ def test_a_note_held_through_beats_left_out_has_a_fermata(tmp_path):
     assert score.stats["fermatas"] == 1 and [n.pitch.midi for n in marked] == [72]
     assert marked[0].duration.quarterLength == 1  # written as the quarter it is; the fermata holds it
     assert "<fermata" in score.write_musicxml(tmp_path / "score.musicxml").read_text()
+
+
+@pytest.mark.parametrize("name", ["amazing_grace", "ode_to_joy", "entertainer"])
+def test_bar_times_say_which_bar_is_heard(name):
+    """The page marks the bar being played from these times: each note of the played-back
+    score must sound while its own bar is marked."""
+    piece = BY_NAME[name]
+    notes = piece.perform(humanize=1.0, seed=2)
+    score = build_score(notes, true_meter(piece, notes), parse_key(piece.key))
+    starts = score.bar_times()
+    seconds_per_quarter = 60 / score.quarter_bpm
+    bar_length = float(score.meter.beats_per_bar * score.meter.beat_quarters)
+    assert len(starts) == len(score.bars[0]) and starts[0] == 0
+    assert np.allclose(np.diff(starts[1:]), bar_length * seconds_per_quarter)
+    if score.pickup:
+        assert starts[1] == pytest.approx(float(score.pickup) * seconds_per_quarter)
+
+    def bar_at(time):
+        return max(index for index, start in enumerate(starts) if start <= time + 1e-6)
+
+    heard = Counter(bar_at(start) for staff in score.played() for start, _, _ in staff)
+    written = Counter(
+        index
+        for staff in score.voices
+        for voice in staff
+        for index, segments in enumerate(voice)
+        for segment in segments or []
+        if not segment.tie_from_previous
+        for _ in segment.pitches
+    )
+    assert heard == written

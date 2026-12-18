@@ -384,11 +384,12 @@ under it writes it again from the same notes with the beats or bar lines placed 
 way, in a few seconds. If they are right at first and go out of step later (often after a
 long held note), give the bar where that starts and how far to move them ("From bar 12:
 two beats later"); each line of the score starts with the number of its first bar. The
-held note is then written at its length in the bar with a fermata over it. Under the PDF a
-player plays the score as written, so a wrong note or rhythm can be heard against the
-recording. The scores stay listed when the page is restarted (they are kept in
-`--workdir`, without the recording, which is deleted once a score is written). It fits a
-phone's screen and can be added to its home screen.
+held note is then written at its length in the bar with a fermata over it. Above the score
+a player plays it as written and marks the bar being played, so a wrong note or rhythm can
+be heard against the recording and found in the score; tap a bar to play from there. The
+scores stay listed when the page is restarted (they are kept in `--workdir`, without the
+recording, which is deleted once a score is written). It fits a phone's screen and can be
+added to its home screen.
 Nothing works until the password is entered. Wrong passwords lock the door for a while,
 a sign-in lasts 12 hours (30 days on a device you ask it to remember), one job runs at a
 time, and agent jobs keep to the monthly limit and to `--max-budget` (default $3) each.

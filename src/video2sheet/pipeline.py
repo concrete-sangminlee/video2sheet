@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as audio_module
-from . import notation, render
+from . import notation, render, sound
 from .harmony import Key, estimate_keys, parse_key
 from .notes import Note, load_notes, save_notes, summarize_notes, write_midi
 from .rhythm import METERS, Meter, attacks, estimate_meters
@@ -78,13 +78,19 @@ def analyze(notes: list[Note], time_signature: str | None = None, bpm: float | N
 def export(
     score: notation.WrittenScore, directory: Path, title: str, subtitle: str
 ) -> tuple[dict[str, Path], list[Path]]:
-    """Write MusicXML, MIDI, the score played as sound, PDF, a web page and page images for a score."""
+    """Write MusicXML, MIDI, the score played as sound, PDF, a web page and page images for a score.
+
+    Next to the sound, `sound.bars_file` keeps when each written bar starts in it, for the web page
+    to follow the score while it plays."""
     directory.mkdir(parents=True, exist_ok=True)
     files = {
         "musicxml": score.write_musicxml(directory / "score.musicxml"),
         "midi": score.write_midi(directory / "score.mid"),
         "audio": score.write_audio(directory / "score.mp3"),
     }
+    sound.bars_file(files["audio"]).write_text(
+        json.dumps({"bar_starts_s": [round(start, 3) for start in score.bar_times()]}), encoding="utf-8"
+    )
     svgs = render.render_svg(files["musicxml"], title=title, subtitle=subtitle)
     pages = render.write_pages(svgs, directory / "pages")
     files["pdf"] = render.write_pdf(svgs, directory / "score.pdf")
