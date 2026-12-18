@@ -17,6 +17,9 @@ class Note:
     end: float  # seconds
     pitch: int  # MIDI number, 60 = middle C
     velocity: int  # 1-127
+    # Times (seconds) inside the note where the bow may have changed on the same pitch: too
+    # faint to be sure, so the score plays the note anew there only where it falls on a beat.
+    changes: tuple[float, ...] = ()
 
     @property
     def duration(self) -> float:
@@ -29,11 +32,15 @@ def pitch_name(pitch: int) -> str:
 
 
 def save_notes(notes: list[Note], path: Path) -> None:
-    path.write_text(json.dumps([asdict(n) for n in notes]))
+    rows = [asdict(n) for n in notes]
+    for row in rows:
+        if not row["changes"]:
+            del row["changes"]
+    path.write_text(json.dumps(rows))
 
 
 def load_notes(path: Path) -> list[Note]:
-    return [Note(**d) for d in json.loads(path.read_text())]
+    return [Note(**{**d, "changes": tuple(d.get("changes", ()))}) for d in json.loads(path.read_text())]
 
 
 def write_midi(notes: list[Note], path: Path, bpm: float = 120.0) -> None:

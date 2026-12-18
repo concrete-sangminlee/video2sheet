@@ -1,5 +1,6 @@
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -320,7 +321,7 @@ def test_a_violin_note_heard_late_in_a_room_starts_at_its_faint_attack():
     assert [start for start, _ in found("violin", earlier_note=True)] == [20, 69]
 
 
-def test_a_violin_note_bowed_again_on_the_same_pitch_is_a_new_note():
+def test_a_violin_note_bowed_again_on_the_same_pitch_is_a_new_note(monkeypatch):
     """The bow turning on a held pitch: the note model hears one long note and no attack, but
     the sound of every harmonic dips for a moment. In a room a held note's harmonics dip too,
     as vibrato moves them through the room's echo, but one at a time: that is no new note.
@@ -342,7 +343,7 @@ def test_a_violin_note_bowed_again_on_the_same_pitch_is_a_new_note():
     vibrato = 440 * 2 ** (0.3 / 12 * np.sin(2 * np.pi * 5.5 * t))
     phase = 2 * np.pi * np.cumsum(vibrato) / SAMPLE_RATE
 
-    def a4(bowed_again: bool = False, one_harmonic_dips: bool = False) -> np.ndarray:
+    def a4(bowed_again: bool = False, one_harmonic_dips: bool = False, dip: float = 0.97) -> np.ndarray:
         audio = np.zeros_like(t)
         for h in range(1, 7):
             level = np.full_like(t, 1 / h)
@@ -350,14 +351,16 @@ def test_a_violin_note_bowed_again_on_the_same_pitch_is_a_new_note():
                 level *= 0.02 + 0.98 * (0.5 + 0.5 * np.cos(2 * np.pi * 5.5 * t)) ** 4
             audio += level * np.sin(h * phase)
         if bowed_again:
-            audio *= 1 - 0.97 * np.exp(-(((t - 1.0) / 0.015) ** 2))  # the bow turns at 1.0 s
+            audio *= 1 - dip * np.exp(-(((t - 1.0) / 0.015) ** 2))  # the bow turns at 1.0 s
         return (0.3 * audio / np.abs(audio).max()).astype(np.float32)
 
     n = int(len(t) * FRAMES_PER_SECOND / SAMPLE_RATE)
     times = frame_times(n + 1)[:-1]
     a = 69 - MIDI_OFFSET
 
-    def starts(audio: np.ndarray, part: str = "violin", higher_line: bool = False) -> list[int]:
+    def starts(
+        audio: np.ndarray, part: str = "violin", higher_line: bool = False, changes: list | None = None
+    ) -> list[int]:
         frames = np.full((n, N_PITCHES), 0.02)
         onsets = np.full((n, N_PITCHES), 0.05)
         frames[10 : n - 10, a] = 0.8  # one long note, as the note model hears it
@@ -365,12 +368,33 @@ def test_a_violin_note_bowed_again_on_the_same_pitch_is_a_new_note():
         if higher_line:
             frames[60:120, 76 - MIDI_OFFSET] = 0.7
             onsets[60, 76 - MIDI_OFFSET] = 0.9
-        notes = decode_notes(frames, onsets, options_for(part), pitch_loudness(audio, times))
+        notes = decode_notes(frames, onsets, options_for(part), pitch_loudness(audio, times), changes)
         return sorted(start for start, _, pitch, _ in notes if pitch == 69)
 
-    bowed = starts(a4(bowed_again=True))
+    changes: list = []
+    bowed = starts(a4(bowed_again=True), changes=changes)
     assert len(bowed) == 2 and bowed[0] == 10
-    assert abs(times[bowed[1]] - 1.0) < 0.05
+    assert abs(times[bowed[1]] - 1.0) < 0.05 and changes == []
     assert starts(a4(bowed_again=True), part="piano") == [10]
-    assert starts(a4(one_harmonic_dips=True)) == [10]
+    assert starts(a4(one_harmonic_dips=True), changes=changes) == [10] and changes == []
     assert starts(a4(bowed_again=True), higher_line=True) == [10]
+
+    # A shallower dip (about 6 dB) may be the bow or only the room: the note is not split, but
+    # the change is kept on it for the score to judge by the beat.
+    assert starts(a4(bowed_again=True, dip=0.6), changes=changes) == [10]
+    assert len(changes) == 1 and changes[0][1] == 69 and abs(times[changes[0][0]] - 1.0) < 0.05
+    changes.clear()
+    assert starts(a4(bowed_again=True, dip=0.6), part="piano", changes=changes) == [10] and changes == []
+
+    # Transcription keeps it on the note it falls in, in seconds from the start of the file.
+    from video2sheet import transcribe as module
+
+    frames = np.full((n, N_PITCHES), 0.02)
+    onsets = np.full((n, N_PITCHES), 0.05)
+    frames[10 : n - 10, a] = 0.8
+    onsets[10, a] = 0.9
+    monkeypatch.setattr(module, "load_audio", lambda path, start=None, end=None: a4(bowed_again=True, dip=0.6))
+    monkeypatch.setattr(module, "run_model", lambda audio, batch_size=16: (frames, onsets))
+    (note,) = module.transcribe_general(Path("violin.wav"), options_for("violin"), start=5.0)
+    assert note.pitch == 69 and len(note.changes) == 1 and abs(note.changes[0] - 6.0) < 0.05
+    assert note.start < note.changes[0] < note.end

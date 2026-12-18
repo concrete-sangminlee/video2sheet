@@ -370,11 +370,36 @@ def test_bad_options_are_refused():
 
 
 def test_notes_json_reads_back(tmp_path):
+    import json
+
     from video2sheet.notes import load_notes, save_notes
 
-    notes = [Note(start=0.5, end=1.25, pitch=60, velocity=80), Note(start=1.0, end=2.0, pitch=64, velocity=70)]
+    notes = [
+        Note(start=0.5, end=1.25, pitch=60, velocity=80),
+        Note(start=1.0, end=3.0, pitch=64, velocity=70, changes=(2.0, 2.5)),
+    ]
     save_notes(notes, tmp_path / "notes.json")
     assert load_notes(tmp_path / "notes.json") == notes
+    # A note with no bow change is written as before, so older files read back the same.
+    assert "changes" not in json.loads((tmp_path / "notes.json").read_text())[0]
+
+
+def test_a_faint_bow_change_starts_a_new_note_only_on_a_beat():
+    """A repeated note is bowed on a beat. A held note's sound wavers in a room, and a dip
+    found off the beat is taken as that: the note stays held."""
+    before = Note(0.0, 0.45, 76, 100)
+    meter = constant_meter([before, Note(0.5, 2.45, 74, 100)], 120, "4/4", 0.0)  # a beat every 0.5 s
+
+    def written(changes):
+        held = Note(0.5, 2.45, 74, 100, changes=changes)
+        staves, _ = notation.arrange([before, held], meter, ScoreOptions(arrangement="violin"))
+        return [(e.pitches, e.end - e.start) for e in staves[0]]
+
+    assert written(()) == [((76,), 1), ((74,), 4)]
+    assert written((1.52,)) == [((76,), 1), ((74,), 2), ((74,), 2)]  # on beat 3
+    assert written((1.0, 2.0)) == [((76,), 1), ((74,), 1), ((74,), 2), ((74,), 1)]
+    assert written((1.25,)) == written(())  # halfway between two beats
+    assert written((1.65,)) == written(())  # nearly a third of a beat off
 
 
 @pytest.mark.parametrize("name, first_number", [("twinkle", 1), ("greensleeves", 0)])
