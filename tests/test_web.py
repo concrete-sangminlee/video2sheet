@@ -123,13 +123,28 @@ def test_the_home_screen_icon_needs_no_sign_in(server):
         assert status == 200 and headers["Content-Type"] == "image/png" and data.startswith(b"\x89PNG")
 
 
+def test_the_fonts_need_no_sign_in_and_nothing_else_is_served_with_them(server):
+    page = call(server, "GET", "/")[2]
+    for name in web.FONTS:
+        assert f"/assets/{name}".encode() in page or name == "schola-bold.woff2"
+        status, headers, data = call(server, "GET", f"/assets/{name}")
+        assert status == 200 and headers["Content-Type"] == "font/woff2" and data.startswith(b"wOF2")
+        assert "max-age" in headers["Cache-Control"]
+    for path in ("/assets/GUST-FONT-LICENSE.txt", "/assets/../web.py", "/assets/", "/assets/%2e%2e/web.py"):
+        assert call(server, "GET", path)[0] == 404
+
+
 def test_the_page_writes_for_the_chosen_instrument(server, monkeypatch):
     server.instrument = "violin"
     cookie = sign_in(server)
     page = call(server, "GET", "/", cookie=cookie)[2]
-    assert b'<option value="violin" selected>' in page
-    # The time signature is asked next to the instrument, not folded away with the other options.
-    assert page.count(b'name="time_signature"') == 1 and page.index(b'name="time_signature"') < page.index(b"<details>")
+    assert b'name="instrument" value="violin" checked>' in page and page.count(b' checked>') == 3  # + time, how
+    # The time signature is asked next to the instrument, not folded away with the other options:
+    # "Work it out" first, then each one the page knows, drawn as in a score.
+    assert page.count(b'name="time_signature"') == 1 + len(web.TIME_SIGNATURES)
+    assert page.rindex(b'name="time_signature"') < page.index(b"<details>")
+    assert b'name="time_signature" value="" checked><span>Work it out</span>' in page
+    assert b'aria-label="6/8"' in page
     seen = {}
     monkeypatch.setattr(web, "run_job", lambda job, limit: seen.update(job.options))
     body, headers = multipart({"link": "https://youtu.be/abc", "instrument": "violin"})
@@ -140,6 +155,20 @@ def test_the_page_writes_for_the_chosen_instrument(server, monkeypatch):
     assert seen["arrangement"] == "violin" and seen["kind"] == "quick"
     body, headers = multipart({"link": "https://youtu.be/abc", "instrument": "tuba"})
     assert b"Unknown instrument" in call(server, "POST", "/jobs", body, headers, cookie)[2]
+
+
+def test_the_score_line_says_what_was_written():
+    summary = {"meter": {"time_signature": "6/8", "bpm": 58.4}, "key": "D minor", "pages": 2,
+               "bar_starts_s": [[0, 0.5], [1, 1.2], [2, 3.0]]}
+    line = web._score_line(summary)
+    assert 'aria-label="dotted quarter note"' in line and "<span>= 58</span>" in line  # the beat of 6/8
+    assert 'aria-label="6/8"' in line and '<span class="key">D minor</span>' in line
+    assert '<span class="size">3 bars on 2 pages</span>' in line
+    assert web._first_bar(summary) == 0  # it starts with an upbeat
+    line = web._score_line({"meter": {"time_signature": "2/2", "bpm": 70}, "bar_starts_s": [[1, 0.0]], "pages": 1})
+    assert 'aria-label="half note"' in line and "1 bar on 1 page" in line
+    assert web._score_line({}) == "" and web._score_line({"meter": "?", "key": 3, "bar_starts_s": 5}) == ""
+    assert web._first_bar({}) == 1 and web._first_bar({"bar_starts_s": [["x"]]}) == 1
 
 
 def test_range_notes_say_what_was_moved():
@@ -313,9 +342,13 @@ def test_the_page_follows_the_score_as_it_plays(server, monkeypatch, with_bars):
     scripts = re.findall(r"<script>(.*?)</script>", page, re.DOTALL)
     if not with_bars:  # an older score: the sound plays, nothing is marked
         assert f'<audio id="sound" controls preload="none" src="{path}/audio"></audio>' in page and not scripts
+        assert 'id="deck"' not in page
         return
     assert f'<audio id="sound" controls preload="none" src="{path}/audio" data-bars="0 2.4 4.8"></audio>' in page
     assert "tap a bar to play from there" in page
+    # The page's own player: hidden until the script shows it in place of the browser's controls.
+    assert '<div class="deck" id="deck" data-first="1" hidden>' in page and 'id="where">3 bars</p>' in page
+    assert '<div class="strip" id="strip" role="slider" tabindex="0" aria-label="Bar" hidden>' in page
     # The browser runs the page's script only if its hash is the one the policy names.
     assert len(scripts) == 1
     digest = base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode()

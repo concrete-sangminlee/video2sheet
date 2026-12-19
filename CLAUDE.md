@@ -19,7 +19,8 @@ The benchmarks are slow and need extra files; see "Develop" in the README.
 report the numbers in the pull request. Changes to `transcribe.py` or to violin parts
 are also judged by `benchmarks/violin.py` and `benchmarks/bach10.py` (real recordings),
 each with and without `--solo`, each also with `--room`; changes to how a single line is
-followed (`pulse.single_line`, the `MELODY_` weights) by `real.py --melody` too.
+followed (`pulse.single_line`, the `MELODY_` weights) by `real.py --melody` too; changes to
+the playback violin (`voice.py`) by `benchmarks/violin_sound.py`.
 `real.py` and `bach10.py` report the held-out half by default; never tune on it.
 
 ## Layout
@@ -36,10 +37,13 @@ followed (`pulse.single_line`, the `MELODY_` weights) by `real.py --melody` too.
     it can call, `prompt.py` its instructions, `provision.py` creates or updates it,
     `runner.py` drives a session, `make.py` is the whole job.
   - `spending.py` is the monthly limit; `web.py` the password-protected page
-    (`serve`); `check.py` the readiness report; `cli.py` the commands; `home.py` where
+    (`serve`), with its music symbols from `glyphs.py` (Verovio's Leipzig outlines) and
+    its fonts in `assets/`; `check.py` the readiness report; `cli.py` the commands; `home.py` where
     state is kept (`VIDEO2SHEET_HOME`, else `~/.video2sheet`).
 - `deploy/`: `home/` runs the page on a computer at home (Docker Compose),
   `huggingface/` as a Space; `docs/deploy.md` walks through both.
+- `demo/`: `site/` is the page saved with three finished scores, for a static host
+  (Vercel); `build.py` makes it with the real page. Build it again after changing the page.
 - `tests/`: `synth.py` renders test audio; `benchmarks/` is on the test path too
   (`pieces.py` is shared), see `tests/conftest.py`.
 

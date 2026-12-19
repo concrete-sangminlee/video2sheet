@@ -88,6 +88,12 @@ _VIBRATO_SHORTEST = 0.22  # seconds: shorter notes have none
 _DRIFT = 0.04  # semitones of slow wandering in the pitch, as no player holds it exactly
 _TAIL = 1.5  # seconds after the last note, for the room to fade
 _HISS = 0.35  # of the bow's noise the model makes at that input, how much is kept: a cleaner tone
+# The harmonics as a real violin has them. Measured on the Bach10 violinist (the odd pieces;
+# benchmarks/violin_sound.py), the model's low notes have their second harmonic 6.5 dB above
+# the fundamental where the violinist's are level, which thins the sound and makes it heard
+# an octave high; and its middle harmonics are weaker, its upper ones stronger, than the violinist's.
+_FUNDAMENTAL = (6.0, 66.0, 72.0)  # dB more fundamental up to MIDI 66 (F#4), none from 72 (C5), linearly between
+_HARMONIC_DB = ((4, 7, 4.0), (8, 12, -4.0))  # harmonics first to last, dB
 
 
 def weights_path() -> Path:
@@ -367,6 +373,19 @@ def _noise(bands: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return out.reshape(-1)[delay:delay + frames * _HOP]
 
 
+def _body(f0_hz: np.ndarray) -> np.ndarray:
+    """Each harmonic's gain, frame by frame, that gives the model's violin a real one's balance
+    (`_FUNDAMENTAL`, `_HARMONIC_DB`); the harmonics are shared out anew afterwards, so the
+    sound is as loud as before."""
+    db = np.zeros((len(f0_hz), _HARMONICS), np.float32)
+    for first, last, gain in _HARMONIC_DB:
+        db[:, first - 1:last] = gain
+    boost, full, none = _FUNDAMENTAL
+    midi = 69 + 12 * np.log2(np.maximum(f0_hz, 1.0) / 440)
+    db[:, 0] += boost * np.clip((none - midi) / (none - full), 0, 1)
+    return 10 ** (db / 20)
+
+
 def sound_of(weights: dict[str, np.ndarray], f0_hz: np.ndarray, loudness_db: np.ndarray,
              gain_db: np.ndarray | None = None, seed: int = 0) -> np.ndarray:
     """The violin's sound for the curves (FRAME_RATE frames each), at SAMPLE_RATE: pitch and
@@ -374,6 +393,7 @@ def sound_of(weights: dict[str, np.ndarray], f0_hz: np.ndarray, loudness_db: np.
     from scipy.signal import fftconvolve
 
     amplitude, shares, bands = decode(weights, f0_hz, loudness_db)
+    shares = shares * _body(f0_hz)
     dry = _harmonic(f0_hz, amplitude, shares) + _HISS * _noise(bands, np.random.default_rng(seed))
     if gain_db is not None:
         at_frames = np.arange(len(gain_db)) * _HOP

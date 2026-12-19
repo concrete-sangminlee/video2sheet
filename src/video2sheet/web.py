@@ -484,48 +484,143 @@ def _range_notes(stats: dict) -> list[str]:
 
 # ----------------------------------------------------------------------------- pages
 
+# The look: a violin case's green velvet, the score's paper resting on it, and rosin amber for
+# what to press and the bar being played. Text is set in TeX Gyre Schola (Century Schoolbook,
+# the face engraved scores have long used for their words), music symbols are drawn from the
+# score's own font (glyphs.py).
 _STYLE = """
-:root{color-scheme:light dark;--fg:#1d1d1f;--bg:#f6f5f1;--card:#fff;--muted:#6b6b6b;--accent:#2a5bd7;--bad:#b3261e}
-@media (prefers-color-scheme:dark){
-:root{--fg:#ececec;--bg:#161616;--card:#222;--muted:#a0a0a0;--accent:#8ab0ff;--bad:#ff8a80}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
-main{max-width:760px;margin:0 auto;padding:24px 16px 64px}h1{font-size:1.6rem;margin:.2em 0 .6em}
-h2{font-size:1.15rem;margin:1.6em 0 .5em}.card{background:var(--card);border-radius:10px;padding:18px 20px;
-box-shadow:0 1px 3px rgba(0,0,0,.12);margin:12px 0}label{display:block;font-weight:600;margin:.8em 0 .25em}
-input[type=text],input[type=password],input[type=number],input[type=url],select{width:100%;padding:.55em .65em;
-font:inherit;border:1px solid #9995;border-radius:7px;background:transparent;color:inherit}
-.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1 1 140px}.hint{color:var(--muted);font-size:.9rem}
-button{font:inherit;font-weight:600;padding:.6em 1.2em;border:0;border-radius:8px;background:var(--accent);color:#fff;
-cursor:pointer;margin-top:1em}button.plain{background:transparent;color:var(--accent);padding:0;margin:0}
-.error{color:var(--bad);font-weight:600}pre{white-space:pre-wrap;word-break:break-word;font-size:.85rem;
-max-height:22em;overflow:auto;background:#8881;padding:10px;border-radius:7px}a{color:var(--accent)}
-iframe{width:100%;height:80vh;border:1px solid #9994;border-radius:8px;background:#fff}
-header{display:flex;justify-content:space-between;align-items:baseline}ul{padding-left:1.2em}
-fieldset{border:0;padding:0;margin:0}.choice{font-weight:400;display:flex;gap:.5em;align-items:baseline;margin:.3em 0}
-button.big,a.big{display:block;width:100%;text-align:center;font-size:1.1rem;padding:.85em;margin-top:1.1em;
-border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
-details{margin-top:1.2em}summary{cursor:pointer;color:var(--accent);font-weight:600}
-button.other{display:block;width:100%;text-align:left;margin-top:.6em;background:transparent;color:var(--accent);
-border:1px solid var(--accent)}audio{display:block;width:100%;margin-top:.4em}
-.player{position:sticky;top:0;z-index:1;background:var(--bg);padding:.6em 0 .5em}.player p{margin:0}
-.switch{display:flex;gap:.5em;margin-top:.4em}.switch button{flex:1;margin:0;padding:.45em .6em;
-background:transparent;color:var(--accent);border:1px solid var(--accent)}
-.switch button[aria-pressed=true]{background:var(--accent);color:#fff}
+@font-face{font-family:"V2S Schola";src:url(/assets/schola-regular.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"V2S Schola";font-style:italic;src:url(/assets/schola-italic.woff2) format("woff2");
+font-display:swap}
+@font-face{font-family:"V2S Schola";font-weight:700;src:url(/assets/schola-bold.woff2) format("woff2");
+font-display:swap}
+:root{color-scheme:dark;--velvet:#173a31;--deep:#0f2923;--paper:#fbfaf6;--ink:#1c1f1d;--soft:#59625d;
+--rosin:#d9a03c;--rosin-ink:#2a1c05;--rosin-dark:#8a5a0c;--moss:#9db5ab;--edge:rgba(28,31,29,.32);
+--bad:#f3a092;--bad-ink:#a1281c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--velvet);color:var(--paper);-webkit-text-size-adjust:100%;
+font:17px/1.55 "V2S Schola","Century Schoolbook","TeX Gyre Schola",Georgia,serif}
+main{max-width:42rem;margin:0 auto;padding:10px 18px 80px}
+a{color:var(--rosin);text-underline-offset:.2em;text-decoration-thickness:1px}
+h1{font-weight:400;font-size:2.15rem;line-height:1.12;margin:.5em 0 .2em}
+h2{font-weight:400;font-style:italic;font-size:1.3rem;line-height:1.3;margin:1.8em 0 .4em}
+p{margin:.5em 0}
+:focus-visible{outline:2px solid var(--rosin);outline-offset:2px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:1em}
+.brand{display:flex;align-items:center;gap:.5em;color:var(--paper);text-decoration:none;font-style:italic;
+font-size:1.1rem}
+.brand .glyph{display:block}
+button.quiet{font:inherit;font-size:.95rem;font-style:italic;color:var(--moss);background:none;border:0;padding:.5em 0;
+cursor:pointer}
+.lede{color:var(--moss);font-style:italic;font-size:1.08rem;margin:0 0 1.2em}
+.hint{color:var(--moss);font-style:italic;font-size:.93rem}
+.small{color:var(--moss);font-size:.88rem}
+.error{color:var(--bad)}
+.sheet{background:var(--paper);color:var(--ink);border-radius:2px;padding:22px 20px 24px;margin:16px 0;
+box-shadow:0 1px 2px rgba(0,0,0,.3),0 26px 44px -26px rgba(0,0,0,.75)}
+.sheet>:first-child{margin-top:0}
+.sheet :focus-visible{outline-color:var(--rosin-dark)}
+.sheet .hint{color:var(--soft)}
+.sheet .error{color:var(--bad-ink);font-weight:700}
+.sheet a{color:var(--rosin-dark)}
+label{display:block;margin:1.2em 0 .35em;font-weight:700;font-size:.97rem}
+input[type=text],input[type=password],input[type=number],input[type=url],select{display:block;width:100%;
+padding:.6em .7em;font:inherit;color:var(--ink);background:#fff;border:1px solid var(--edge);border-radius:3px}
+input::placeholder{color:#7d8580;font-style:italic;opacity:1}
+input[type=file]{display:block;width:100%;font:inherit;font-size:.93rem;color:var(--soft)}
+input[type=file]::file-selector-button{font:inherit;color:var(--ink);background:none;border:1px solid var(--edge);
+border-radius:3px;padding:.45em .9em;margin-right:.8em;cursor:pointer}
+input[type=radio],input[type=checkbox]{accent-color:var(--ink)}
+.choice{display:flex;gap:.6em;align-items:baseline;font-weight:400;margin:.6em 0}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1 1 140px}
+fieldset{border:0;padding:0;margin:1.2em 0 0;min-width:0}legend{padding:0;font-weight:700;font-size:.97rem;
+margin:0 0 .35em}
+.seg{display:flex;border:1px solid var(--ink);border-radius:3px;overflow:hidden}
+.seg label,.chips label{margin:0;font-weight:400;position:relative}
+.seg label{flex:1 1 0}
+.seg input,.chips input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.seg span{display:block;text-align:center;padding:.6em .3em;cursor:pointer}
+.seg label+label span{border-left:1px solid var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips span{display:flex;align-items:center;justify-content:center;min-width:3.1rem;height:3.4rem;padding:0 .7em;
+border:1px solid var(--edge);border-radius:3px;cursor:pointer}
+.chips .auto span{font-style:italic}
+.chips .glyph{fill:currentColor;display:block}
+.seg input:checked+span,.chips input:checked+span{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.seg input:focus-visible+span,.chips input:focus-visible+span{outline:2px solid var(--rosin-dark);outline-offset:2px}
+.go,.sheet .go{display:block;width:100%;margin:1.5em 0 0;padding:.8em 1em;font:inherit;font-size:1.12rem;
+font-weight:700;text-align:center;color:var(--rosin-ink);background:var(--rosin);border:0;border-radius:3px;
+cursor:pointer;text-decoration:none}
+details{margin-top:1.3em}summary{cursor:pointer;font-style:italic;color:var(--moss)}
+.sheet summary{color:var(--ink)}
+.contents{list-style:none;margin:0;padding:0}
+.contents a{display:flex;align-items:baseline;gap:.5em;padding:.45em 0;color:var(--paper);text-decoration:none}
+.contents .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.contents a:hover .name{text-decoration:underline}
+.contents .lead{flex:1 1 1.5em;min-width:1.5em;border-bottom:2px dotted rgba(157,181,171,.4);align-self:center;
+margin-top:.4em}
+.contents em{color:var(--moss);white-space:nowrap}
+.contents em.waiting,.contents em.running{color:var(--rosin)}
+.contents em.failed{color:var(--bad)}
+.contents .none{color:var(--moss);font-style:italic}
+.incipit{display:block;margin-top:5vh;-webkit-mask-image:linear-gradient(90deg,#000 45%,transparent);
+mask-image:linear-gradient(90deg,#000 45%,transparent)}
+.word{font-style:italic;font-size:2.7rem;margin:.15em 0 .05em}
+.back{margin:.9em 0 0;font-style:italic}.back a{color:var(--moss);text-decoration:none}
+.score-line{display:flex;flex-wrap:wrap;align-items:center;gap:.5em 1.5em;margin:.6em 0 .2em}
+.score-line .glyph{fill:currentColor;display:block}
+.tempo{display:flex;align-items:flex-end;gap:.35em;font-size:1.1rem}
+.key{font-style:italic;font-size:1.1rem}.size{font-style:italic;color:var(--moss)}
+.state{display:flex;align-items:center;gap:.55em;font-style:italic;font-size:1.08rem;margin:.9em 0 .4em}
+.state .glyph{fill:var(--rosin);flex:none}
+.notes{padding-left:1.1em;color:var(--moss)}
+a.go{margin-top:1.1em}
+.player{position:sticky;top:0;z-index:2;margin:22px -18px 0;padding:12px 18px;background:var(--deep);
+box-shadow:0 16px 26px -20px rgba(0,0,0,.85)}
+.deck{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.play{flex:none;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;
+background:var(--rosin);color:var(--rosin-ink);cursor:pointer}
+.play svg{width:22px;height:22px;fill:currentColor}
+.play .pause,.play.on .start{display:none}.play.on .pause{display:block}
+.where{flex:1 1 auto;margin:0;font-size:1.12rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.switch{display:flex;border:1px solid rgba(251,250,246,.38);border-radius:3px;overflow:hidden}
+.switch button{flex:1 1 0;margin:0;padding:.45em .8em;font:inherit;font-size:.92rem;color:var(--paper);
+background:none;border:0;cursor:pointer;white-space:nowrap}
+.switch button+button{border-left:1px solid rgba(251,250,246,.38)}
+.switch button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+@media (max-width:30rem){.switch{flex:1 1 100%}}
+.strip{display:flex;gap:2px;height:20px;margin-top:12px;cursor:pointer;touch-action:manipulation}
+.strip.dense{gap:0}
+.strip i{flex:1 1 0;background:rgba(251,250,246,.13);transition:background-color .3s ease-out}
+.strip i.past{background:rgba(217,160,60,.4)}.strip i.now{background:var(--rosin)}
+@media (prefers-reduced-motion:reduce){.strip i{transition:none}}
+.player .hint{margin:.6em 0 0;font-size:.85rem}
+audio{display:block;width:100%;margin-top:.5em}
+iframe{display:block;width:calc(100% + 36px);height:80vh;margin:0 -18px;border:0;background:var(--velvet)}
+button.other{display:block;width:100%;margin-top:.6em;padding:.7em .85em;text-align:left;font:inherit;
+color:var(--ink);background:none;border:1px solid var(--edge);border-radius:3px;cursor:pointer}
+.files ul{padding-left:1.1em}
+pre{white-space:pre-wrap;word-break:break-word;max-height:22em;overflow:auto;margin:.6em 0 0;padding:12px 14px;
+background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace}
 """
 
 # The only script the page runs (the Content-Security-Policy allows it by its hash, and no
-# other): while the score's sound or the recording plays, mark the bar being played in the
-# score below it, bring its line into view when it leaves the frame, and play from a bar when
-# it is tapped. Switching between the two goes on from the same place in the same bar.
-# The n-th bar Verovio draws (g.measure) is the n-th written bar; if the counts differ,
-# nothing is marked. Without it the sound still plays.
+# other). It turns the plain sound player into the page's own: a play button, which bar is
+# playing, and a strip of the bars to tap; while the score's sound or the recording plays,
+# it marks the bar being played in the score below, brings its line into view when it leaves
+# the frame, and plays from a bar when it is tapped. Switching between the two goes on from
+# the same place in the same bar. The n-th bar Verovio draws (g.measure) is the n-th written
+# bar; if the counts differ, nothing is marked in the score. Without it the sound still plays.
 _FOLLOW = """
 (function () {
   var sound = document.getElementById("sound"), frame = document.getElementById("score");
   function times(text) { return (text || "").split(" ").filter(Boolean).map(Number); }
   var written = times(sound && sound.dataset.bars), played = times(sound && sound.dataset.played);
-  if (!frame || !written.length) return;
-  var starts = written, boxes = [], now = -1, running = false;
+  if (!written.length) return;
+  var deck = document.getElementById("deck"), strip = document.getElementById("strip");
+  var button = document.getElementById("play"), where = document.getElementById("where");
+  var count = written.length, first = deck && deck.dataset.first ? Number(deck.dataset.first) : 1;
+  var starts = written, boxes = [], cells = [], now = -1, running = false;
   function bar(time) {
     var low = 0, high = starts.length - 1;
     while (low < high) {
@@ -534,12 +629,21 @@ _FOLLOW = """
     }
     return low;
   }
+  function show(index) {
+    if (!cells.length) return;
+    cells.forEach(function (cell, at) { cell.className = at < index ? "past" : at === index ? "now" : ""; });
+    where.textContent = index < 0 ? count + (count === 1 ? " bar" : " bars")
+      : "Bar " + (first + index) + " of " + (first + count - 1);
+    strip.setAttribute("aria-valuenow", String(first + Math.max(0, index)));
+    strip.setAttribute("aria-valuetext", where.textContent);
+  }
   function mark(index) {
-    if (index === now || !boxes.length) return;
-    if (now >= 0) boxes[now].setAttribute("fill-opacity", "0");
+    if (index === now) return;
+    if (now >= 0 && boxes.length) boxes[now].setAttribute("fill-opacity", "0");
     now = index;
-    if (now < 0) return;
-    boxes[now].setAttribute("fill-opacity", "0.18");
+    show(index);
+    if (now < 0 || !boxes.length) return;
+    boxes[now].setAttribute("fill-opacity", "0.3");
     var view = frame.contentWindow, edge = boxes[now].getBoundingClientRect();
     if (edge.top < 0 || edge.bottom > view.innerHeight) {
       view.scrollBy({top: edge.top - view.innerHeight / 5, behavior: "smooth"});
@@ -550,154 +654,237 @@ _FOLLOW = """
     mark(bar(sound.currentTime));
     if (sound.paused) running = false; else requestAnimationFrame(tick);
   }
-  function start() {
+  function follow() {
     if (!running) { running = true; requestAnimationFrame(tick); }
   }
+  function play() {
+    var playing = sound.play();
+    if (playing) playing.catch(function () {});
+  }
+  function seek(time) {
+    if (sound.readyState > 0) { sound.currentTime = time; return; }
+    sound.addEventListener("loadedmetadata", function () { sound.currentTime = time; }, {once: true});
+    sound.preload = "auto";
+    sound.load();
+  }
+  function go(index) {
+    index = Math.max(0, Math.min(count - 1, index));
+    seek(starts[index]);
+    mark(index);
+  }
   function ready() {
-    var page = frame.contentDocument, measures = page ? page.querySelectorAll("g.measure") : [];
-    if (boxes.length || measures.length !== starts.length) return;
+    var page = frame && frame.contentDocument, measures = page ? page.querySelectorAll("g.measure") : [];
+    if (boxes.length || measures.length !== count) return;
     measures.forEach(function (measure, index) {
       var size = measure.getBBox(), box = page.createElementNS("http://www.w3.org/2000/svg", "rect");
       box.setAttribute("x", size.x); box.setAttribute("y", size.y);
       box.setAttribute("width", size.width); box.setAttribute("height", size.height);
-      box.setAttribute("fill", "#2a5bd7"); box.setAttribute("fill-opacity", "0");
+      box.setAttribute("fill", "#d9a03c"); box.setAttribute("fill-opacity", "0");
       box.style.stroke = "none";  // Verovio's style outlines every rect
       box.setAttribute("pointer-events", "all");
       measure.insertBefore(box, measure.firstChild);
       measure.style.cursor = "pointer";
-      measure.addEventListener("click", function () {
-        sound.currentTime = starts[index];
-        mark(index);
-        var playing = sound.play();
-        if (playing) playing.catch(function () {});
-      });
+      measure.addEventListener("click", function () { go(index); play(); });
       boxes.push(box);
     });
-    if (sound.currentTime > 0) mark(bar(sound.currentTime));
+    var at = now;
+    now = -1;
+    if (at >= 0) mark(at);
   }
   function end(list, index) {  // when bar `index` ends: the last one lasts as long as the one before
     if (index + 1 < list.length) return list[index + 1];
     return list[index] + (index > 0 ? list[index] - list[index - 1] : 2);
   }
+  if (deck && strip && button && where) {
+    for (var index = 0; index < count; index++) cells.push(strip.appendChild(document.createElement("i")));
+    if (count > 48) strip.classList.add("dense");
+    strip.setAttribute("aria-valuemin", String(first));
+    strip.setAttribute("aria-valuemax", String(first + count - 1));
+    strip.addEventListener("click", function (event) {
+      var edge = strip.getBoundingClientRect();
+      go(Math.floor((event.clientX - edge.left) / edge.width * count));
+      play();
+    });
+    strip.addEventListener("keydown", function (event) {
+      var to = {ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: now - 1, ArrowDown: now - 1,
+                Home: 0, End: count - 1}[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      go(to);
+    });
+    button.addEventListener("click", function () { if (sound.paused) play(); else sound.pause(); });
+    ["play", "pause", "ended"].forEach(function (name) {
+      sound.addEventListener(name, function () {
+        var on = !sound.paused && !sound.ended;
+        button.classList.toggle("on", on);
+        button.setAttribute("aria-label", on ? "Pause" : "Play");
+      });
+    });
+    sound.removeAttribute("controls");
+    deck.hidden = false;
+    strip.hidden = false;
+    show(-1);
+  }
   var choice = document.getElementById("source");
-  if (choice && played.length === written.length) {
+  if (choice && played.length === count) {
     choice.addEventListener("click", function (event) {
-      var button = event.target.closest("button");
-      if (!button || button.getAttribute("aria-pressed") === "true") return;
-      var list = button.dataset.source === "recording" ? played : written;
-      var time = sound.currentTime, index = bar(time), length = end(starts, index) - starts[index];
+      var pressed = event.target.closest("button");
+      if (!pressed || pressed.getAttribute("aria-pressed") === "true") return;
+      var list = pressed.dataset.source === "recording" ? played : written;
+      var time = sound.currentTime, index = Math.max(0, now), length = end(starts, index) - starts[index];
       var into = length > 0 ? Math.min(1, Math.max(0, (time - starts[index]) / length)) : 0;
       var to = list[index] + into * (end(list, index) - list[index]), playing = !sound.paused;
       choice.querySelectorAll("button").forEach(function (other) {
-        other.setAttribute("aria-pressed", String(other === button));
+        other.setAttribute("aria-pressed", String(other === pressed));
       });
       starts = list;
       sound.preload = "auto";
-      sound.src = button.dataset.source === "recording" ? sound.dataset.recording : sound.dataset.score;
+      sound.src = pressed.dataset.source === "recording" ? sound.dataset.recording : sound.dataset.score;
       sound.addEventListener("loadedmetadata", function () {
         sound.currentTime = to;
         mark(index);
-        if (playing) { var again = sound.play(); if (again) again.catch(function () {}); }
+        if (playing) play();
       }, {once: true});
       sound.load();
     });
   }
-  sound.addEventListener("play", start);
+  sound.addEventListener("play", follow);
   sound.addEventListener("seeked", function () { mark(bar(sound.currentTime)); });
   sound.addEventListener("ended", function () { mark(-1); });
-  frame.addEventListener("load", ready);
-  if (frame.contentDocument && frame.contentDocument.readyState === "complete") ready();
+  if (frame) {
+    frame.addEventListener("load", ready);
+    if (frame.contentDocument && frame.contentDocument.readyState === "complete") ready();
+  }
 })();
 """
 _FOLLOW_HASH = "sha256-" + base64.b64encode(hashlib.sha256(_FOLLOW.encode()).digest()).decode()
 
-ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<rect width="512" height="512" fill="#2a5bd7"/>
-<g fill="#fff">
-<ellipse cx="196" cy="352" rx="52" ry="38" transform="rotate(-22 196 352)"/>
-<ellipse cx="340" cy="316" rx="52" ry="38" transform="rotate(-22 340 316)"/>
-<rect x="231" y="160" width="17" height="190"/>
-<rect x="375" y="124" width="17" height="190"/>
-<polygon points="231,160 392,124 392,170 231,206"/>
-</g></svg>"""
+VELVET, PAPER, ROSIN, MOSS = "#173a31", "#fbfaf6", "#d9a03c", "#9db5ab"
 ICON_SIZES = {"/icon-192.png": 192, "/icon-512.png": 512, "/apple-touch-icon.png": 180}
 MANIFEST = {
     "name": "video2sheet",
     "short_name": "Sheet music",
     "start_url": "/",
     "display": "browser",  # opens in the browser itself, so sign-in, downloads and Back work as usual
-    "background_color": "#f6f5f1",
-    "theme_color": "#2a5bd7",
+    "background_color": VELVET,
+    "theme_color": VELVET,
     "icons": [{"src": path, "sizes": f"{size}x{size}", "type": "image/png"}
               for path, size in ICON_SIZES.items() if path != "/apple-touch-icon.png"],
 }
+ASSETS = Path(__file__).parent / "assets"
+FONTS = ("schola-regular.woff2", "schola-italic.woff2", "schola-bold.woff2")  # served to anyone, as /assets/<name>
+_PLAY = ('<svg class="start" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>'
+         '<svg class="pause" viewBox="0 0 24 24" aria-hidden="true">'
+         '<path d="M6 4.5h4.2v15H6zm7.8 0H18v15h-4.2z"/></svg>')
+_STATES = {"waiting": "waiting", "running": "being written", "done": "ready", "stopped": "stopped early",
+           "failed": "did not work"}  # a job's status, as the list of scores puts it
+
+
+@functools.cache
+def icon_svg() -> str:
+    """The home-screen icon: a G clef in rosin on the staff, on velvet (512 x 512)."""
+    from . import glyphs
+
+    scale = 0.21  # the clef 365 high; its box runs from x -1 to 646 and y -1083 to 655 as drawn
+    x, y = 256 - 322.5 * scale, 256 + 214 * scale
+    lines = "".join(f'<rect x="-3000" y="{glyphs.SPACE * (1 - line) - 9}" width="6000" height="18"/>'
+                    for line in range(5))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" '
+            f'fill="{VELVET}"/><g transform="translate({x:.1f} {y:.1f}) scale({scale})"><g fill="{MOSS}" '
+            f'fill-opacity=".5">{lines}</g><g fill="{ROSIN}">{glyphs.path(glyphs.CLEF)}</g></g></svg>')
 
 
 @functools.cache
 def _icon(size: int) -> bytes:
     import resvg_py
 
-    return bytes(resvg_py.svg_to_bytes(svg_string=ICON_SVG, width=size))
+    return bytes(resvg_py.svg_to_bytes(svg_string=icon_svg(), width=size))
 
 
+@functools.cache
+def _incipit(height: float, fade: bool) -> str:
+    """A G clef at the start of a staff, `height` em tall; with `fade` the lines run on across
+    the page and fade out, as at the head of a score."""
+    from . import glyphs
 
-def _page(title: str, body: str, refresh: int | None = None) -> bytes:
+    body, (left, top, width, tall) = glyphs.staff(width=40000 if fade else 1150, lines=MOSS, ink=ROSIN, faint=0.6)
+    if not fade:
+        return glyphs.svg(body, (left, top, width, tall), height)
+    inner = (f'<svg viewBox="{left:g} {top:g} 1150 {tall:g}" height="100%" width="100%" '
+             f'preserveAspectRatio="xMinYMid meet" overflow="visible">{body}</svg>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" class="incipit" width="100%" height="{height:g}em" '
+            f'focusable="false" aria-hidden="true">{inner}</svg>')
+
+
+def _page(title: str, body: str, refresh: int | None = None, top: bool = True) -> bytes:
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
+    header = ('<header class="top"><a class="brand" href="/">' + _incipit(2.6, False) + "<span>video2sheet</span></a>"
+              '<form method="post" action="/logout"><button class="quiet">Sign out</button></form></header>'
+              ) if top else ""
+    fonts = "".join(f'<link rel="preload" href="/assets/{name}" as="font" type="font/woff2" crossorigin>'
+                    for name in FONTS[:2])
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        "<meta name=\"theme-color\" content=\"#2a5bd7\"><link rel=\"manifest\" href=\"/manifest.webmanifest\">"
+        f"<meta name=\"theme-color\" content=\"{VELVET}\"><link rel=\"manifest\" href=\"/manifest.webmanifest\">"
         "<link rel=\"icon\" href=\"/icon-192.png\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">"
-        f"<meta name=\"robots\" content=\"noindex\">{meta}<title>{html.escape(title)} · video2sheet</title>"
-        f"<style>{_STYLE}</style></head><body><main>{body}</main></body></html>"
+        f"{fonts}<meta name=\"robots\" content=\"noindex\">{meta}<title>{html.escape(title)} · video2sheet</title>"
+        f"<style>{_STYLE}</style></head><body><main>{header}{body}</main></body></html>"
     ).encode()
 
 
 def _login_page(message: str = "") -> bytes:
     error = f'<p class="error">{html.escape(message)}</p>' if message else ""
-    return _page("Sign in", f"""
-<h1>video2sheet</h1>
-<div class="card"><form method="post" action="/login">
+    return _page("Sign in", f"""{_incipit(7.5, True)}
+<h1 class="word">video2sheet</h1>
+<p class="lede">Sheet music from a video link or a recording.</p>
+<form class="sheet" method="post" action="/login">
 {error}<label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
 <label class="choice"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device
 for 30 days</label>
-<button type="submit" class="big">Sign in</button></form></div>""")
+<button type="submit" class="go">Sign in</button></form>""", top=False)
 
 
 def _home_page(jobs: list[WebJob], spending_line: str, message: str = "", instrument: str = "piano") -> bytes:
+    from . import glyphs
+
     error = f'<p class="error">{html.escape(message)}</p>' if message else ""
-    times = "".join(f'<option value="{t}">{t}</option>' for t in TIME_SIGNATURES)
     instruments = "".join(
-        f'<option value="{name}"{" selected" if name == instrument else ""}>{html.escape(label)}</option>'
+        f'<label><input type="radio" name="instrument" value="{name}"{" checked" if name == instrument else ""}>'
+        f'<span>{html.escape(label)}</span></label>'
         for name, label in INSTRUMENTS.items()
     )
+    times = "".join(
+        f'<label><input type="radio" name="time_signature" value="{t}"><span>{glyphs.time_signature(t, 2.2)}</span>'
+        "</label>"
+        for t in TIME_SIGNATURES
+    )
     rows = "".join(
-        f'<li><a href="/jobs/{j.id}">{html.escape(j.label)}</a> — {j.status}</li>' for j in jobs
-    ) or "<li>None yet.</li>"
+        f'<li><a href="/jobs/{j.id}"><span class="name">{html.escape(j.label)}</span>'
+        f'<span class="lead" aria-hidden="true"></span><em class="{j.status}">{_STATES[j.status]}</em></a></li>'
+        for j in jobs
+    ) or '<li class="none">Nothing yet. The scores you make are listed here.</li>'
     return _page("Make sheet music", f"""
-<header><h1>Make sheet music</h1>
-<form method="post" action="/logout"><button class="plain">Sign out</button></form></header>
-<div class="card"><form method="post" action="/jobs" enctype="multipart/form-data">
+<h1>Make sheet music</h1>
+<p class="lede">From a video link or a recording.</p>
+<form class="sheet" method="post" action="/jobs" enctype="multipart/form-data">
 {error}
 <label for="link">YouTube link</label>
 <input id="link" name="link" type="url" inputmode="url" autocomplete="off"
 placeholder="Paste the link here (https://youtu.be/...)">
-<label for="file">or an audio file</label>
+<label for="file">Or a recording</label>
 <input id="file" name="file" type="file" accept="audio/*,video/*">
-<div class="row">
-<div><label for="instrument">Write it for</label>
-<select id="instrument" name="instrument">{instruments}</select></div>
-<div><label for="time_signature">Time signature</label><select id="time_signature" name="time_signature">
-<option value="">Work it out</option>{times}</select></div>
-</div>
+<fieldset><legend>Written for</legend><div class="seg">{instruments}</div></fieldset>
+<fieldset><legend>Time signature</legend><div class="chips">
+<label class="auto"><input type="radio" name="time_signature" value="" checked><span>Work it out</span></label>
+{times}</div></fieldset>
 <p class="hint">If you know the time signature, choose it: the bar lines come out right far more often,
 above all for a violin alone.</p>
-<button type="submit" class="big">Make the score</button>
+<button type="submit" class="go">Make the score</button>
 
 <details><summary>More options</summary>
-<label>How</label>
-<fieldset>
+<fieldset><legend>How</legend>
 <label class="choice"><input type="radio" name="kind" value="quick" checked> Quick: one pass, free, a minute or
 two</label>
 <label class="choice"><input type="radio" name="kind" value="make"> With the Claude agent: it checks the pages and
@@ -725,12 +912,55 @@ tries again where they look wrong (slower; uses your Claude API credit)</label>
 </details>
 <p class="hint">Only transcribe music you have the right to: your own playing, public-domain works, or
 recordings whose owner allows it.</p>
-</form></div>
-<p class="hint">{html.escape(spending_line)}</p>
-<h2>Recent scores</h2><ul>{rows}</ul>""")
+</form>
+<p class="small">{html.escape(spending_line)}</p>
+<h2>Recent scores</h2><ul class="contents">{rows}</ul>""")
+
+
+def _summary(job: WebJob) -> dict:
+    try:
+        summary = json.loads((job.directory / "summary.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return summary if isinstance(summary, dict) else {}
+
+
+def _first_bar(summary: dict) -> int:
+    """The number of the first written bar: 0 when the music starts with an upbeat."""
+    try:
+        return int(summary["bar_starts_s"][0][0])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return 1
+
+
+def _score_line(summary: dict) -> str:
+    """What the score is, as its first line shows it: the tempo mark, the time signature, the
+    key, and how long it is."""
+    from . import glyphs
+    from .rhythm import METERS
+
+    meter = summary.get("meter") if isinstance(summary.get("meter"), dict) else {}
+    signature, bpm, key = meter.get("time_signature"), meter.get("bpm"), summary.get("key")
+    bars, pages = summary.get("bar_starts_s"), summary.get("pages")
+    items = []
+    if signature in METERS:
+        beat = METERS[signature][1]
+        if isinstance(bpm, (int, float)) and bpm > 0 and glyphs.known_beat(beat):
+            items.append(f'<span class="tempo">{glyphs.beat_note(beat, 1.45)}<span>= {round(bpm)}</span></span>')
+        items.append(glyphs.time_signature(signature, 2.3))
+    if isinstance(key, str) and key:
+        items.append(f'<span class="key">{html.escape(key)}</span>')
+    if isinstance(bars, list) and bars:
+        size = f"{len(bars)} bar{'s' if len(bars) > 1 else ''}"
+        if isinstance(pages, int) and pages > 0:
+            size += f" on {pages} page{'s' if pages > 1 else ''}"
+        items.append(f'<span class="size">{size}</span>')
+    return f'<div class="score-line">{"".join(items)}</div>' if items else ""
 
 
 def _job_page(job: WebJob, ahead: int) -> bytes:
+    from . import glyphs
+
     running = job.status in ("waiting", "running")
     state = {
         "waiting": f"Waiting for {ahead} job(s) ahead of it." if ahead else "Starting...",
@@ -739,28 +969,26 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
         "stopped": "Stopped early.",
         "failed": "It did not work.",
     }[job.status]
-    parts = [f'<p><a href="/">&larr; Make another</a></p><h1>{html.escape(job.label)}</h1>',
-             f'<div class="card"><p><strong>{html.escape(state)}</strong></p>']
-    if job.headline:
-        parts.append(f"<p>{html.escape(job.headline)}</p>")
+    summary = _summary(job) if job.status in ("done", "stopped") else {}
+    line = _score_line(summary)
+    parts = ['<p class="back"><a href="/">&larr; Make another</a></p>', f"<h1>{html.escape(job.label)}</h1>", line]
+    if job.status != "done" or not (line or job.headline):
+        held = glyphs.symbol(glyphs.FERMATA, 0.9) if running else ""  # a fermata: hold on
+        parts.append(f'<p class="state">{held}<span>{html.escape(state)}</span></p>')
+        if job.headline:
+            parts.append(f"<p>{html.escape(job.headline)}</p>")
+    elif job.headline and (job.kind == "make" or not line):  # a quick job's headline repeats the first line
+        parts.append(f'<p class="state">{html.escape(job.headline)}</p>')
     if job.error and job.error != job.headline:
         parts.append(f'<p class="error">{html.escape(job.error)}</p>')
     if job.notes:
-        parts.append("<ul>" + "".join(f"<li>{html.escape(n)}</li>" for n in job.notes) + "</ul>")
+        parts.append('<ul class="notes">' + "".join(f"<li>{html.escape(n)}</li>" for n in job.notes) + "</ul>")
     if "pdf" in job.files:
-        parts.append(f'<a class="big" href="/jobs/{job.id}/pdf">Open the sheet music (PDF)</a>')
-    shown = "html" in job.files and not running  # the score, under the card
+        parts.append(f'<a class="go" href="/jobs/{job.id}/pdf">Open the sheet music (PDF)</a>')
+    shown = "html" in job.files and not running  # the score, under the player
     if "audio" in job.files and not shown:
         parts.append(f'<p class="hint">Listen to the score as written and compare it with the recording:</p>'
                      f'<audio controls preload="none" src="/jobs/{job.id}/audio"></audio>')
-    others = "".join(
-        f'<li><a href="/jobs/{job.id}/{key}" download>{html.escape(label)}</a></li>'
-        for key, label in DOWNLOADS.items()
-        if key in job.files and key not in ("pdf", "html", "original")
-    )
-    if others:
-        parts.append(f"<details><summary>Other files</summary><ul>{others}</ul></details>")
-    parts.append("</div>")
     if shown:
         starts = _bar_times(job) if "audio" in job.files else None
         played = _bar_times(job, "recording_s") if starts and "original" in job.files else None
@@ -776,15 +1004,21 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
             else:
                 hint = "Listen to the score as written and compare it with the recording:"
             bars = f' data-bars="{" ".join(f"{start:g}" for start in starts)}"' if starts else ""
-            switch = ""
-            if played:
-                bars += (f' data-played="{" ".join(f"{start:g}" for start in played)}"'
-                         f' data-score="/jobs/{job.id}/audio" data-recording="/jobs/{job.id}/original"')
-                switch = ('<div class="switch" id="source" role="group" aria-label="What to play">'
-                          '<button type="button" data-source="score" aria-pressed="true">The score</button>'
-                          '<button type="button" data-source="recording" aria-pressed="false">The recording</button>'
-                          '</div>')
-            parts.append(f'<div class="player"><p class="hint">{hint}</p>{switch}'
+            deck = ""
+            if starts:
+                switch = ""
+                if played:
+                    bars += (f' data-played="{" ".join(f"{start:g}" for start in played)}"'
+                             f' data-score="/jobs/{job.id}/audio" data-recording="/jobs/{job.id}/original"')
+                    switch = ('<div class="switch" id="source" role="group" aria-label="What to play">'
+                              '<button type="button" data-source="score" aria-pressed="true">The score</button>'
+                              '<button type="button" data-source="recording" aria-pressed="false">The recording'
+                              '</button></div>')
+                deck = (f'<div class="deck" id="deck" data-first="{_first_bar(summary)}" hidden>'
+                        f'<button type="button" class="play" id="play" aria-label="Play">{_PLAY}</button>'
+                        f'<p class="where" id="where">{len(starts)} bars</p>{switch}</div>'
+                        '<div class="strip" id="strip" role="slider" tabindex="0" aria-label="Bar" hidden></div>')
+            parts.append(f'<div class="player">{deck}<p class="hint">{hint}</p>'
                          f'<audio id="sound" controls preload="none" src="/jobs/{job.id}/audio"{bars}></audio></div>')
         parts.append(f'<iframe id="score" src="/jobs/{job.id}/html" title="The score"></iframe>')
         if starts:
@@ -795,10 +1029,17 @@ def _job_page(job: WebJob, ahead: int) -> bytes:
             for number, other in enumerate(job.others)
         )
         parts.append(
-            f'<div class="card"><h2>Bar lines in the wrong place?</h2><p class="hint">Write it again with the beats '
-            f'or bar lines placed another way. It takes a few seconds; nothing is downloaded again.</p>'
-            f'<form method="post" action="/jobs/{job.id}/again">{buttons}</form>{_realign_form(job)}</div>'
+            f'<section class="sheet"><h2>Bar lines in the wrong place?</h2><p class="hint">Write it again with the '
+            f'beats or bar lines placed another way. It takes a few seconds; nothing is downloaded again.</p>'
+            f'<form method="post" action="/jobs/{job.id}/again">{buttons}</form>{_realign_form(job)}</section>'
         )
+    others = "".join(
+        f'<li><a href="/jobs/{job.id}/{key}" download>{html.escape(label)}</a></li>'
+        for key, label in DOWNLOADS.items()
+        if key in job.files and key not in ("pdf", "html", "original")
+    )
+    if others:
+        parts.append(f'<details class="files"><summary>Other files</summary><ul>{others}</ul></details>')
     if job.log:
         progress = html.escape("\n".join(job.log[-200:]))
         parts.append(f'<details{" open" if running else ""}><summary>Progress</summary><pre>{progress}</pre></details>')
@@ -1014,11 +1255,12 @@ class Handler(BaseHTTPRequestHandler):
     def _signed_in(self) -> bool:
         return self.server.gate.valid(self._token())
 
-    def _send(self, status: int, body: bytes, content_type: str = "text/html; charset=utf-8", headers=()) -> None:
+    def _send(self, status: int, body: bytes, content_type: str = "text/html; charset=utf-8", headers=(),
+              cache: str = "no-store") -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
@@ -1075,6 +1317,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.OK, json.dumps(MANIFEST).encode(), "application/manifest+json")
         if path in ICON_SIZES:
             return self._send(HTTPStatus.OK, _icon(ICON_SIZES[path]), "image/png")
+        if path.startswith("/assets/"):  # the page's fonts: nothing private, and the sign-in page needs them
+            name = path.removeprefix("/assets/")
+            if name not in FONTS:
+                return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain; charset=utf-8")
+            return self._send(HTTPStatus.OK, (ASSETS / name).read_bytes(), "font/woff2", cache="public, max-age=604800")
         if not self._signed_in():
             if path == "/":
                 return self._send(HTTPStatus.OK, _login_page())

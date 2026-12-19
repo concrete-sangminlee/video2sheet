@@ -413,14 +413,19 @@ way, in a few seconds. If they are right at first and go out of step later (ofte
 long held note), give the bar where that starts and how far to move them ("From bar 12:
 two beats later"); each line of the score starts with the number of its first bar. The
 held note is then written at its length in the bar with a fermata over it. Above the score
-a player plays it as written and marks the bar being played; tap a bar to play from there.
+a player plays it as written and marks the bar being played, in the score and in a strip of
+its bars ("Bar 6 of 9"); tap a bar in either to play from there.
 Two buttons switch it between the score and the recording, and the other goes on from the
 same place in the same bar: play a bar of the recording, switch, and hear whether the score
 says the same, so a wrong note or rhythm can be heard and found. The scores stay listed when
 the page is restarted (they are kept in `--workdir`). The downloaded recording is deleted
 once a score is written, and a small copy of it (mono MP3, about a third of a megabyte a
 minute) is kept for the 20 scores listed on the home page; older scores keep only the score.
-It fits a phone's screen and can be added to its home screen.
+It fits a phone's screen and can be added to its home screen. The page is set in the
+score's own manner: its words in TeX Gyre Schola (a Century Schoolbook, as engraved music
+has long used), its clef, time signatures and tempo marks drawn with the score's music font,
+on green felt like a violin case's, with rosin amber for what to press and the bar being
+played. Without its script the browser's own player plays the sound.
 Nothing works until the password is entered. Wrong passwords lock the door for a while,
 a sign-in lasts 12 hours (30 days on a device you ask it to remember), one job runs at a
 time, and agent jobs keep to the monthly limit and to `--max-budget` (default $3) each.
@@ -464,6 +469,17 @@ after a note starts, a last note that rings off into a rest. The timing stays ex
 written, so the page can mark the bar being played. The model only sounds steady in a narrow
 band of its loudness input, so it is always bowed there and the phrasing is put on the
 sound it makes; and it was made at 16 kHz, so it is the violin from a few rows back.
+
+Its harmonics are then set to a real violin's balance, measured on the Bach10 violinist
+playing the same lines (`benchmarks/violin_sound.py`, fitted on the odd pieces). The model's
+low notes had their second harmonic 6.5 dB above the fundamental where the violinist's are
+level, which made them thin and, to the note model, an octave too high; low notes now get
+up to 6 dB more fundamental, and every note a little more of its 4th to 7th harmonics and
+less of its 8th to 12th. On the held-out pieces the first 12 harmonics come 4.3 dB from the
+violinist's on average (was 5.2); the fundamental against the second, from D4 to G#4, is
++5.1 dB against the violinist's +4.8 (was −0.3), and from A4 to E5 +6.4 against +3.5
+(was +5.1, so a little worse there). The note model finds 98.0% of the notes in its sound
+(was 97.6%); in the five tunes of the demo, it hears 12 notes an octave high instead of 30.
 
 ## Develop
 
@@ -514,6 +530,11 @@ half (the even-numbered pieces) by default; fit on `--half train`:
 ```bash
 python benchmarks/bach10.py --bach10 Bach10 [--solo] [--room]
 ```
+
+`benchmarks/violin_sound.py` (same data, and the violin sound from `video2sheet get-violin`)
+measures the violin that plays scores back against the Bach10 violinist: how close its
+harmonics come, and how many notes the note model finds in it. Changes to `voice.py` are
+judged by it, on the held-out half by default.
 
 ## Credits
 
