@@ -14,6 +14,10 @@ ARG VIDEO2SHEET_VERSION=main
 RUN pip install --no-cache-dir \
     "video2sheet[piano] @ https://github.com/concrete-sangminlee/video2sheet/archive/${VIDEO2SHEET_VERSION}.zip"
 
+# The violin sound violin scores are played back with (Magenta's DDSP solo-violin model).
+ENV VIDEO2SHEET_MODELS=/opt/video2sheet/models
+RUN video2sheet get-violin
+
 # YouTube changes often, and yt-dlp (which downloads from it) follows within days. A new
 # value here fetches the newest yt-dlp without rebuilding the rest:
 #   docker build --build-arg DOWNLOADER=$(date +%F) ...

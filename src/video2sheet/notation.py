@@ -125,7 +125,8 @@ class WrittenScore:
         from . import sound
 
         notes = [note for staff in self.played() for note in staff]
-        return sound.write(sound.synthesize(notes, self.instrument), path)
+        samples, rate = sound.play(notes, self.instrument)
+        return sound.write(samples, path, rate)
 
     def bar_times(self) -> list[float]:
         """When each written bar starts in the score played back (`played`, `write_audio`), in

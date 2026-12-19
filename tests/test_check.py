@@ -19,6 +19,7 @@ def test_check_reports_what_is_there_and_what_is_missing(tmp_path, monkeypatch):
     assert check.run(online=False, connect=signed_out, out=out) == 0  # nothing essential is missing
     text = out.getvalue()
     assert "NO  ffmpeg" in text and "https://ffmpeg.org" in text
+    assert "NO  violin sound" in text and "video2sheet get-violin" in text
     assert "NO  JavaScript runtime" in text and "deno.com" in text
     assert "NO  Claude API sign-in" in text and "ant auth login" in text
     assert "$0.00 spent" in text and "of $200.00" in text

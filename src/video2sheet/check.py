@@ -56,6 +56,15 @@ def _piano_model() -> Finding:
                    "--model piano")
 
 
+def _violin_sound() -> Finding:
+    from . import voice
+
+    if voice.available():
+        return Finding("violin sound", True, str(voice.weights_path()), "violin playback that sounds bowed")
+    return Finding("violin sound", False, "not downloaded (optional): video2sheet get-violin; until then violin "
+                   "parts play with a plain tone", "violin playback that sounds bowed")
+
+
 def _sign_in(online: bool, connect: Callable[[], object]) -> Finding:
     from .agent.make import NotSignedIn, explain
 
@@ -116,6 +125,7 @@ def run(online: bool = True, connect: Callable[[], object] | None = None, out=No
         Finding("Python", sys.version_info >= (3, 11), sys.version.split()[0], "everything"),
         _general_model(),
         _piano_model(),
+        _violin_sound(),
         _ffmpeg(),
         _downloader(),
         _javascript(),

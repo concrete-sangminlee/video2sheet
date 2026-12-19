@@ -8,6 +8,16 @@ folder. `src/video2sheet/transcribe.py` reimplements Basic Pitch's note decoding
 (`basic_pitch.note_creation`) so that it runs without TensorFlow.
 <https://github.com/spotify/basic-pitch>
 
+## Downloaded when asked for
+
+**DDSP solo-violin model** (Google Magenta), fetched by `video2sheet get-violin` from
+`storage.googleapis.com/ddsp/models/timbre_transfer_colab/2021-07-08/solo_violin_ckpt`
+and kept in `~/.video2sheet/models`; not included in this repository.
+`src/video2sheet/voice.py` reimplements, in NumPy, DDSP's decoder (`RnnFcDecoder`), its
+harmonic and filtered-noise synthesizers and its reverb, which are
+Copyright Google LLC, Apache License 2.0. <https://github.com/magenta/ddsp>
+Engel, Hantrakul, Gu and Roberts, "DDSP: Differentiable Digital Signal Processing", ICLR 2020.
+
 ## Installed as dependencies
 
 | Library | Used for | Licence |
