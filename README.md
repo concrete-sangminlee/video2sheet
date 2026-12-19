@@ -2,7 +2,8 @@
 
 Turn a music video into sheet music. Give it a YouTube link (or an audio file) and
 it writes a score for piano, for violin, or of the melody alone, as PDF, MusicXML and MIDI,
-and plays the score back so it can be checked by ear.
+and plays the score back so it can be checked by ear: a violin part on a violin that sounds
+bowed, with vibrato, phrasing and a room around it.
 
 ![Greensleeves, transcribed from a recording](docs/example-greensleeves.png)
 
@@ -273,6 +274,13 @@ pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 pip install -e ".[piano]"
 ```
 
+To hear violin parts played on a violin rather than a plain tone, download the violin
+sound once (58 MB, of which 19 MB is kept):
+
+```bash
+video2sheet get-violin
+```
+
 Then see what is ready and what is missing:
 
 ```bash
@@ -305,7 +313,7 @@ Results go to `output/<name>/`:
 | `score.html` | the same pages in one web page |
 | `score.musicxml` | open this in MuseScore, Sibelius, Dorico or Finale to edit |
 | `score.mid` | the score as written, to listen to |
-| `score.mp3` | the score as written, played back: listen along with the recording to hear a wrong note or rhythm (`score.wav` where ffmpeg is missing) |
+| `score.mp3` | the score as written, played back: listen along with the recording to hear a wrong note or rhythm (`score.wav` where ffmpeg is missing). A violin part is played on the violin sound once `get-violin` has fetched it |
 | `report.md` | `make` only: what the agent chose, its confidence, and the bars to check |
 | `performance.mid`, `notes.json` | `quick` only: the notes as played, before they were fitted to bars |
 | `summary.json` | `quick` only: what was detected, and the alternatives that were considered |
@@ -446,6 +454,17 @@ the page reads well.
 5. **Engrave** – [music21](https://github.com/cuthbertLab/music21) writes MusicXML and
    [Verovio](https://www.verovio.org) draws the pages.
 
+Then the score is played back. A violin part goes to the solo-violin model of Magenta's
+[DDSP](https://magenta.tensorflow.org/ddsp), which learned from a violinist's recordings
+how a violin sounds at each pitch and loudness: its harmonics, the hiss of the bow and the
+room. The notes are bowed as a player would: an attack with a little bite, a phrase that
+grows towards its middle, a long note that swells and eases off, a change of bow between
+notes (a clear one where the same pitch is played again), vibrato that comes in a moment
+after a note starts, a last note that rings off into a rest. The timing stays exactly as
+written, so the page can mark the bar being played. The model only sounds steady in a narrow
+band of its loudness input, so it is always bowed there and the phrasing is put on the
+sound it makes; and it was made at 16 kHz, so it is the violin from a few rows back.
+
 ## Develop
 
 ```bash
@@ -499,5 +518,8 @@ python benchmarks/bach10.py --bach10 Bach10 [--solo] [--room]
 ## Credits
 
 The Basic Pitch model file in `src/video2sheet/models/basic_pitch` is © 2022 Spotify AB,
-Apache License 2.0. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the
+Apache License 2.0. The violin sound is the solo-violin model of Google Magenta's DDSP
+(Engel, Hantrakul, Gu and Roberts, *DDSP: Differentiable Digital Signal Processing*,
+ICLR 2020); `get-violin` downloads its weights from Magenta's public storage, and they
+are not part of this repository. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the
 libraries this project builds on.

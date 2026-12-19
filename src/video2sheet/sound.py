@@ -1,16 +1,19 @@
 """Play a written score back as sound, to check it by ear against the recording.
 
-The notes are drawn with a few harmonics and an envelope: bowed and held for a violin part,
-struck and dying away for piano. It is not meant to sound like the instrument, only to let
-a wrong pitch or rhythm be heard. The sound is written as MP3 with ffmpeg, or as WAV where
-ffmpeg is not installed. A small copy of the recording (`listening_copy`) lets the two be
-heard one after the other, bar by bar.
+A violin part is played on a violin that sounds bowed (`voice`, a model learned from a
+violinist's recordings) once its weights are downloaded with `video2sheet get-violin`.
+Otherwise, and for piano, the notes are drawn with a few harmonics and an envelope (`synthesize`):
+bowed and held for a violin, struck and dying away for piano. That is not meant to sound
+like the instrument, only to let a wrong pitch or rhythm be heard. The sound is written as
+MP3 with ffmpeg, or as WAV where ffmpeg is not installed. A small copy of the recording
+(`listening_copy`) lets the two be heard one after the other, bar by bar.
 """
 
 from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -53,6 +56,24 @@ def synthesize(notes: list[tuple[float, float, int]], instrument: str = "piano")
     return (out * (_PEAK / peak if peak > 0 else 0.0)).astype(np.float32)
 
 
+def play(notes: list[tuple[float, float, int]], instrument: str = "piano") -> tuple[np.ndarray, int]:
+    """The notes as sound, and its samples a second: a violin part on the violin `voice` when
+    its weights are downloaded, everything else drawn by `synthesize`."""
+    if instrument == "violin" and notes:
+        from . import voice
+
+        if voice.available():
+            try:
+                samples = voice.render(notes)
+            except (OSError, ValueError, KeyError) as error:  # a damaged download: the plain sound will do
+                print(f"The violin sound could not be used ({error}); run `video2sheet get-violin` again.",
+                      file=sys.stderr)
+            else:
+                peak = float(np.max(np.abs(samples)))
+                return (samples * (_PEAK / peak if peak > 0 else 0.0)).astype(np.float32), voice.SAMPLE_RATE
+    return synthesize(notes, instrument), SAMPLE_RATE
+
+
 def bars_file(sound: Path) -> Path:
     """Where the start of each written bar in a score's sound is kept, next to the sound
     (written by `pipeline.export`, read by the web page to follow the score as it plays)."""
@@ -79,14 +100,14 @@ def listening_copy(recording: Path, path: Path, bitrate: str = "48k") -> Path | 
     return path
 
 
-def write(samples: np.ndarray, path: Path) -> Path:
-    """Write the samples next to `path` (its suffix is replaced): MP3 if ffmpeg can make one,
-    else WAV. Returns the file written."""
+def write(samples: np.ndarray, path: Path, rate: int = SAMPLE_RATE) -> Path:
+    """Write the samples (`rate` a second) next to `path`, whose suffix is replaced: MP3 if
+    ffmpeg can make one, else WAV. Returns the file written."""
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg:
         mp3 = path.with_suffix(".mp3")
-        command = [ffmpeg, "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(SAMPLE_RATE), "-ac", "1",
-                   "-i", "pipe:0", "-codec:a", "libmp3lame", "-b:a", "64k", str(mp3)]
+        command = [ffmpeg, "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(rate), "-ac", "1",
+                   "-i", "pipe:0", "-codec:a", "libmp3lame", "-ar", str(SAMPLE_RATE), "-b:a", "64k", str(mp3)]
         try:
             done = subprocess.run(command, input=samples.astype("<f4").tobytes(), capture_output=True, timeout=300)
         except (OSError, subprocess.TimeoutExpired):
@@ -97,5 +118,5 @@ def write(samples: np.ndarray, path: Path) -> Path:
     import soundfile
 
     wav = path.with_suffix(".wav")
-    soundfile.write(str(wav), samples, SAMPLE_RATE, subtype="PCM_16")
+    soundfile.write(str(wav), samples, rate, subtype="PCM_16")
     return wav

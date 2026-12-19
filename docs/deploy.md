@@ -112,8 +112,9 @@ pointed at `http://localhost:8000` also gives a fixed address, on a domain of yo
 
 ## Option 2: your own computer, now and then
 
-Install video2sheet as the [README](../README.md#install) describes, then check that
-everything is in place:
+Install video2sheet as the [README](../README.md#install) describes, with
+`video2sheet get-violin` if violin scores should be played back on a violin (the Docker
+images below do that themselves), then check that everything is in place:
 
 ```bash
 video2sheet check

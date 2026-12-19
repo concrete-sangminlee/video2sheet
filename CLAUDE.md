@@ -30,6 +30,8 @@ followed (`pulse.single_line`, the `MELODY_` weights) by `real.py --melody` too.
   - `pulse.py` follows the beat; `rhythm.py` ranks readings of it (meter, bar lines);
     `harmony.py` finds the key; `notation.py` writes the score (music21);
     `render.py` engraves it (Verovio). `pipeline.py` runs them in order (`quick`).
+    `sound.py` plays the score back; `voice.py` is the violin sound it uses for violin
+    parts (DDSP's solo-violin model in NumPy, weights fetched by `get-violin`).
   - `agent/`: the Claude agent (`make`) on Claude Managed Agents. `tools.py` is what
     it can call, `prompt.py` its instructions, `provision.py` creates or updates it,
     `runner.py` drives a session, `make.py` is the whole job.

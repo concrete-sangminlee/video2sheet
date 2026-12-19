@@ -57,6 +57,7 @@ jobs:
         run: |
           docker run --rm -e V2S_WEB_PASSWORD video2sheet video2sheet check --offline | tee check.txt
           grep -q "ok  JavaScript runtime" check.txt
+          grep -q "ok  violin sound" check.txt
       - name: The home setup reads
         working-directory: deploy/home
         run: cp .env.example .env && docker compose config --quiet

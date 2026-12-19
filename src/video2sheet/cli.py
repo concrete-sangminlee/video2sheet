@@ -105,6 +105,12 @@ def build_parser() -> argparse.ArgumentParser:
                        help="what the page writes for unless told otherwise "
                             "(default: V2S_INSTRUMENT, or %(default)s)")
 
+    commands.add_parser(
+        "get-violin", help="download the violin sound violin scores are played back with (once, 58 MB)",
+        description="Download the weights of Magenta's DDSP solo-violin model, which plays violin parts back "
+                    "so they sound bowed. They are kept in ~/.video2sheet/models (or VIDEO2SHEET_MODELS).",
+    )
+
     check = commands.add_parser("check", help="see what is installed and what is missing")
     check.add_argument("--offline", action="store_true", help="do not try the Claude API sign-in")
 
@@ -291,6 +297,17 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _get_violin(args: argparse.Namespace) -> int:
+    from . import voice
+
+    if voice.available():
+        print(f"The violin sound is already here: {voice.weights_path()}")
+        return 0
+    print("Downloading the violin sound (58 MB, once)...")
+    print(f"Kept in {voice.fetch()}; violin scores will now be played on it.")
+    return 0
+
+
 def _check(args: argparse.Namespace) -> int:
     from . import check
 
@@ -310,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
             return _serve(args)
         if args.command == "check":
             return _check(args)
+        if args.command == "get-violin":
+            return _get_violin(args)
     except (AudioError, ValueError, RuntimeError) as error:
         print(f"video2sheet: {error}", file=sys.stderr)
         return 1
