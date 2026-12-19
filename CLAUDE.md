@@ -42,6 +42,8 @@ the playback violin (`voice.py`) by `benchmarks/violin_sound.py`.
     state is kept (`VIDEO2SHEET_HOME`, else `~/.video2sheet`).
 - `deploy/`: `home/` runs the page on a computer at home (Docker Compose),
   `huggingface/` as a Space; `docs/deploy.md` walks through both.
+- `demo/`: `site/` is the page saved with three finished scores, for a static host
+  (Vercel); `build.py` makes it with the real page. Build it again after changing the page.
 - `tests/`: `synth.py` renders test audio; `benchmarks/` is on the test path too
   (`pieces.py` is shared), see `tests/conftest.py`.
 
