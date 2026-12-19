@@ -229,6 +229,18 @@ def test_the_harmonics_sound_at_the_pitch_and_none_above_what_can_be_heard():
     assert level == 0
 
 
+def test_the_harmonics_are_balanced_as_a_real_violin_has_them():
+    """Low notes get more fundamental (the model's are thin), fading out by C5; the middle
+    harmonics a little more, the upper ones a little less, at every pitch."""
+    pitches = np.array([60.0, 66.0, 69.0, 72.0, 84.0])
+    gains = 20 * np.log10(voice._body(440 * 2 ** ((pitches - 69) / 12)))
+    boost = voice._FUNDAMENTAL[0]
+    assert gains[:, 0] == pytest.approx([boost, boost, boost / 2, 0, 0], abs=0.01)
+    assert gains[:, 4] == pytest.approx(4.0) and gains[:, 9] == pytest.approx(-4.0)
+    assert gains[:, 1] == pytest.approx(0.0) and gains[:, 20] == pytest.approx(0.0)
+    assert gains.shape == (5, 60)
+
+
 # --- How the notes are bowed ----------------------------------------------------------------
 
 

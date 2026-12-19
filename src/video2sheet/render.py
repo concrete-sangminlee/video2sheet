@@ -125,8 +125,10 @@ def write_html(svgs: list[str], path: Path, title: str) -> Path:
     path.write_text(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{safe_title}</title>"
-        "<style>body{margin:0;background:#e9e9e4;font-family:system-ui,sans-serif}"
-        ".page{background:#fff;max-width:900px;margin:24px auto;box-shadow:0 1px 6px rgba(0,0,0,.25)}"
+        # The pages lie on the web page's green, as the score does there (web.py).
+        "<style>body{margin:0;background:#173a31;font-family:system-ui,sans-serif}"
+        ".page{background:#fbfaf6;max-width:900px;margin:20px auto;box-shadow:0 2px 3px rgba(0,0,0,.3),"
+        "0 26px 44px -26px rgba(0,0,0,.75)}"
         ".page svg{display:block;width:100%;height:auto}"
         "@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;page-break-after:always}}"
         f"</style></head><body>\n{body}\n</body></html>\n",
