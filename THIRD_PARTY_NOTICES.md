@@ -25,11 +25,17 @@ harmonic and filtered-noise synthesizers and its reverb, which are
 Copyright Google LLC, Apache License 2.0. <https://github.com/magenta/ddsp>
 Engel, Hantrakul, Gu and Roberts, "DDSP: Differentiable Digital Signal Processing", ICLR 2020.
 
+## Leipzig
+
+The web page's music symbols (`src/video2sheet/assets/music_symbols.json`) are outlines from the
+Leipzig font that comes with Verovio, by Etienne Darbellay, Jean-François Marti, Laurent Pugin and
+Klaus Rettinghaus. SIL Open Font License 1.1 (`src/video2sheet/assets/LEIPZIG-OFL.txt`).
+
 ## Installed as dependencies
 
 | Library | Used for | Licence |
 | --- | --- | --- |
-| [Verovio](https://www.verovio.org) | drawing the score; the web page's music symbols are outlines from its Leipzig font | LGPL-3.0; Leipzig: SIL Open Font License 1.1 |
+| [Verovio](https://www.verovio.org) | drawing the score | LGPL-3.0 |
 | [music21](https://github.com/cuthbertLab/music21) | writing MusicXML | BSD-3-Clause |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | downloading audio | Unlicense |
 | [yt-dlp-ejs](https://github.com/yt-dlp/ejs) and [Deno](https://deno.com) | reading YouTube's pages for yt-dlp | Unlicense; MIT |
@@ -62,6 +68,12 @@ measured on the odd-numbered pieces of [Bach10 v1.1](https://github.com/flippy-f
 (Zhiyao Duan and Bryan Pardo; `benchmarks/violin_sound.py`); no data from it is stored.
 
 `benchmarks/real_pairs.csv` (which annotation belongs to which MAESTRO file, and at
-what offset) was worked out for this project. The 22 weights in
-`src/video2sheet/pulse.py` were fitted on the training half of these performances
-(`benchmarks/fit_evidence.py`); no data from them is stored.
+what offset) was worked out for this project. The weights of the network that
+judges beats (`src/video2sheet/models/beat_evidence.npz`) were fitted on the training half
+of these performances and on half of the folk tunes of three collections that come with
+[music21](https://github.com/cuthbertLab/music21) (`benchmarks/fit_evidence.py`): the Essen
+folksong collection (Helmut Schaffrath and Ewa Dahlig-Turek; ABC versions by Seymour
+Shlien; its legal status is described there as unclear, with permission for non-commercial
+use), O'Neill's *Music of Ireland* and *Ryan's Mammoth Collection*. No performance or tune is
+stored. MAESTRO and the Essen collection are offered for non-commercial use: consider that
+before using these weights commercially, or fit your own.

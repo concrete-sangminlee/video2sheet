@@ -22,6 +22,13 @@ def test_a_symbol_is_inline_svg_sized_by_its_box():
     assert 'role="img" aria-label="hold"' in glyphs.symbol(glyphs.FERMATA, 1, label="hold")
 
 
+def test_every_symbol_the_page_can_ask_for_is_there():
+    codes = {glyphs.CLEF, glyphs.FERMATA, glyphs.DOT, *glyphs.NOTES.values(), *(f"E08{digit}" for digit in range(10))}
+    for code in codes:
+        ET.fromstring(f"<svg>{glyphs.path(code)}</svg>")
+        assert glyphs.outline(code).startswith("M")
+
+
 def test_time_signatures_stack_their_numbers():
     for signature in ("3/4", "6/8", "12/8"):
         svg = glyphs.time_signature(signature, 2)

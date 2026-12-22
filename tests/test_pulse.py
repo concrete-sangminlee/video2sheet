@@ -69,6 +69,15 @@ def test_the_beat_is_picked_up_again_after_a_long_pause():
     assert hit_rate(after, path.beats) > 0.9
 
 
+def test_a_spread_first_chord_is_one_beat():
+    # The first chord heard as two attacks 40 ms apart, each as strong a beat as the other. They
+    # were once taken for two beats, which put every later bar one bar late.
+    times = np.concatenate([[0.61, 0.65], 1.6 + np.arange(16)])
+    strong = np.full(len(times), 8.0)
+    path = pulse.follow(times, strong, np.zeros(len(times)), 2)
+    assert np.diff(path.beats).min() > 0.2
+
+
 def test_heavy_attacks_are_stronger_beat_evidence():
     notes = [
         Note(0.0, 1.0, 36, 100), Note(0.0, 1.0, 48, 90), Note(0.0, 1.0, 55, 90),  # a long low chord
@@ -82,7 +91,21 @@ def test_heavy_attacks_are_stronger_beat_evidence():
     beat, _downbeat = pulse.evidence(pulse.attack_features(times, [e.pitches for e in events], notes))
     assert beat[0] > beat[1] and beat[2] > beat[3]
     assert pulse.attack_features(times, [e.pitches for e in events], notes).shape == (5, len(pulse.FEATURES))
-    assert len(pulse.BEAT_WEIGHTS) == len(pulse.DOWNBEAT_WEIGHTS) == len(pulse.FEATURES) + 1
+
+
+def test_the_evidence_at_an_attack_depends_only_on_its_surroundings():
+    """The network looks some thirty attacks either way, so a long piece is judged bar by bar."""
+    notes = perform(0.5 + 0.5 * np.arange(120))
+    events = attacks(notes)
+    features = pulse.attack_features(np.array([e.time for e in events]), [e.pitches for e in events], notes)
+    beat, downbeat = pulse.evidence(features)
+    assert beat.shape == downbeat.shape == (len(events),)
+    changed = features.copy()
+    changed[80:] = 0.0
+    beat_changed, downbeat_changed = pulse.evidence(changed)
+    np.testing.assert_allclose(beat_changed[:50], beat[:50])
+    np.testing.assert_allclose(downbeat_changed[:50], downbeat[:50])
+    assert not np.allclose(beat_changed[70:80], beat[70:80])
 
 
 def test_a_single_line_is_told_from_piano_music():

@@ -12,17 +12,21 @@ tempo may change a little at every step, and each step is scored by
 
 The best path for each bar length is found by dynamic programming.
 
-The weights that turn an attack's features into beat evidence were fitted by logistic
-regression on the training half of the real-performance benchmark
-(benchmarks/fit_evidence.py); benchmarks/real.py measures the result on the other half.
-A single line (a violin or a voice alone) has no chords or bass to go by, so it has its
-own weights, fitted the same way on the top line of those performances (--melody).
+How much an attack sounds like a beat or a bar start is judged by a small convolutional
+network, run here in NumPy, from the features of the attack and of some thirty on either
+side: a long note means little on its own, but a good deal if one came four notes ago too.
+It learned from the training halves of two benchmarks, piano performances and folk tunes
+(benchmarks/fit_evidence.py); benchmarks/real.py and folk.py measure the result on the
+other halves. The piano performances are also shown to it as their top line alone, and
+the tunes without accompaniment, as a violin or a voice alone has no chords or bass to go by.
 """
 
 from __future__ import annotations
 
 import itertools
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -39,14 +43,17 @@ FEATURES = (
     "top note above the local register",
     "harmony change",
     "bass change",
+    "log gap before, in seconds",
+    "log gap after, in seconds",
+    "log ratio of the two gaps",
+    "step from the top note before",
+    "step to the top note after",
+    "step from the bass before",
+    "size of the step from the top note before, up to three semitones",
+    "same top note as before",
 )
-# Intercept, then one weight per feature.
-BEAT_WEIGHTS = (-2.2332, 0.8334, 0.1673, 0.9807, 0.3914, 0.5315, -0.2400, 0.1608, 0.0683, 0.7309, 0.2200)
-DOWNBEAT_WEIGHTS = (-2.0690, 0.5654, 0.1182, 0.0570, 0.2121, 0.0647, -0.1419, 0.1476, -0.0994, 1.1820, 0.4090)
-# The same, fitted on the top line alone, for a single line of music (fit_evidence.py --melody).
-MELODY_BEAT_WEIGHTS = (-1.7949, 0.0000, 0.0791, 0.7546, -0.0701, 0.7224, -0.0770, 0.7944, -0.0791, 0.2978, 0.4081)
-MELODY_DOWNBEAT_WEIGHTS = (-1.3597, 0.0000, 0.0889, 0.2013, 0.0163, 0.1751, -0.0149, 0.3787, -0.0889, 0.7448, 0.1408)
-MELODY_BEAT_BONUS = 0.6  # added to Settings.beat_bonus for a single line, whose evidence is weaker
+NETWORK = Path(__file__).parent / "models" / "beat_evidence.npz"
+MELODY_BEAT_BONUS = 1.0  # added to Settings.beat_bonus for a single line, whose evidence is weaker
 
 _NEAR = 0.35  # seconds: attacks this close are neighbours
 _REGION = 1.0  # seconds either side that set the local register, loudness and pace
@@ -107,9 +114,9 @@ def attack_features(times: np.ndarray, pitches: list[list[int]], notes: list[Not
     size = np.array([len(p) for p in pitches], dtype=float)
 
     # Each note belongs to the attack nearest its start.
-    after = np.clip(np.searchsorted(times, starts), 1, max(1, n - 1))
-    nearer_before = np.abs(times[after - 1] - starts) <= np.abs(times[np.minimum(after, n - 1)] - starts)
-    owner = np.where(nearer_before, after - 1, after)
+    following = np.clip(np.searchsorted(times, starts), 1, max(1, n - 1))
+    nearer_before = np.abs(times[following - 1] - starts) <= np.abs(times[np.minimum(following, n - 1)] - starts)
+    owner = np.where(nearer_before, following - 1, following)
     owner = np.clip(owner, 0, n - 1)
     longest = np.zeros(n)
     loudest = np.zeros(n)
@@ -156,7 +163,24 @@ def attack_features(times: np.ndarray, pitches: list[list[int]], notes: list[Not
             (high[j] - np.median(high[a:b])) / 12,
             change,
             float(len(previous_bass) > 0 and abs(low[j] - np.median(previous_bass)) >= 3),
+            *(0.0,) * 8,
         )
+
+    before = np.log2(np.clip(gap_before, 0.03, 3))
+    after = np.log2(np.clip(gap_after, 0.03, 3))
+    top_step, bass_step = np.diff(high, prepend=high[0]), np.diff(low, prepend=low[0])
+    features[:, 10:] = np.column_stack([
+        before,
+        after,
+        after - before,
+        np.clip(top_step / 12, -1.5, 1.5),
+        np.clip(np.append(top_step[1:], 0.0) / 12, -1.5, 1.5),
+        np.clip(bass_step / 12, -1.5, 1.5),
+        np.minimum(np.abs(top_step), 3) / 3,
+        top_step == 0,
+    ])
+    features[0, -1] = 0.0  # there is no note before the first
+    features[:, :10] = np.clip(features[:, :10], -4, 4)  # one odd attack should not drown its neighbours
     return features
 
 
@@ -177,11 +201,31 @@ def single_line(pitches: list[list[int]], notes: list[Note]) -> bool:
     return bool(heard <= 0 or spans[sounding >= 2].sum() < 0.2 * heard)
 
 
-def evidence(features: np.ndarray, melody: bool = False) -> tuple[np.ndarray, np.ndarray]:
+@lru_cache(maxsize=1)
+def _network() -> dict[str, np.ndarray]:
+    with np.load(NETWORK) as stored:
+        return {name: stored[name].astype(np.float64) for name in stored.files}
+
+
+def _convolve(x: np.ndarray, kernel: np.ndarray, bias: np.ndarray, dilation: int) -> np.ndarray:
+    """Dilated convolution along time, the output as long as the input: `x` is (channels, time),
+    `kernel` (channels out, channels in, taps)."""
+    reach = dilation * (kernel.shape[2] // 2)
+    padded = np.pad(x, ((0, 0), (reach, reach)))
+    taps = (kernel[:, :, k] @ padded[:, k * dilation : k * dilation + x.shape[1]] for k in range(kernel.shape[2]))
+    return sum(taps) + bias[:, None]
+
+
+def evidence(features: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Log-odds that each attack falls on a beat, and that a beat there starts a bar."""
-    beat = np.asarray(MELODY_BEAT_WEIGHTS if melody else BEAT_WEIGHTS)
-    downbeat = np.asarray(MELODY_DOWNBEAT_WEIGHTS if melody else DOWNBEAT_WEIGHTS)
-    return beat[0] + features @ beat[1:], downbeat[0] + features @ downbeat[1:]
+    net = _network()
+    x = ((features - net["mean"]) / net["spread"]).T
+    hidden = _convolve(x, net["in_kernel"], net["in_bias"], 1)
+    for layer in range(net["kernels"].shape[0]):
+        hidden = hidden + np.maximum(_convolve(hidden, net["kernels"][layer], net["biases"][layer], 2**layer), 0.0)
+    out = _convolve(np.maximum(hidden, 0.0), net["out_kernel"], net["out_bias"], 1)
+    out = out + _convolve(x, net["skip_kernel"], net["skip_bias"], 1)
+    return out[0], out[1]
 
 
 def _log_sigmoid(x: np.ndarray) -> np.ndarray:
@@ -259,6 +303,7 @@ def follow(
     best_state = np.zeros((n, 3), dtype=np.int64)
     edge = min(s.edge, s.edge_share * (times[-1] - times[0]))
     startable = times <= times[0] + edge
+    a_beat_before = np.searchsorted(times, times - 0.97 * s.shortest, side="right") - 1  # -1: none is that early
 
     for j in range(n):
         gain = beat_logit[j] + s.beat_bonus + np.where(position == 0, as_downbeat[j], as_other[j])  # by bar position
@@ -266,12 +311,13 @@ def follow(
         if startable[j]:
             score[j] = pull[:, None] + gain[None, :]
         source = steps.sources[j]
-        if j and not np.isfinite(score[source]).any():
+        resumed = a_beat_before[j]
+        if resumed >= 0 and not np.isfinite(score[source]).any():
             # No step reaches this attack (it follows a long pause): pick the beat up again here.
-            value = best_until[j - 1] - s.restart + pull[:, None] + gain[None, :]
+            value = best_until[resumed] - s.restart + pull[:, None] + gain[None, :]
             better = value > score[j]
             score[j][better] = value[better]
-            for array, part in zip((from_attack[j], from_tempo[j], from_position[j]), best_state[j - 1], strict=True):
+            for array, part in zip((from_attack[j], from_tempo[j], from_position[j]), best_state[resumed], strict=True):
                 array[better] = part
         if len(source):
             tempo, count = steps.tempo[j], steps.beats[j]
@@ -335,7 +381,7 @@ def track(
 ) -> list[Tracked]:
     """The best path for each bar length, best first."""
     melody = single_line(pitches, notes)
-    beat_logit, downbeat_logit = evidence(attack_features(times, pitches, notes), melody)
+    beat_logit, downbeat_logit = evidence(attack_features(times, pitches, notes))
     if melody:
         settings = replace(settings, beat_bonus=settings.beat_bonus + MELODY_BEAT_BONUS)
     steps = _steps(times, settings)

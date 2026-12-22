@@ -5,7 +5,8 @@
 The page cannot download from YouTube where this is built, so each tune's recording is
 played by the page's own violin (voice.py; run `video2sheet get-violin` first) from the
 notes of a benchmark tune, with a player's small unevenness. The real page then makes a
-violin score from each recording, exactly as it would from a link, and what it shows is
+violin score from each recording with the tune's time signature chosen, as it would from a
+link, and what it shows is
 saved as plain files: the home page (its form does nothing here) and each score's page,
 with the score, both sounds and the downloads. The links are made relative, so the folder
 can be served from anywhere (Vercel: see demo/README.md).
@@ -39,13 +40,13 @@ FILES = {"pdf": "score.pdf", "html": "score.html", "audio": "score.mp3", "origin
 REPOSITORY = "https://github.com/concrete-sangminlee/video2sheet"
 NOTE = (
     '<p class="demo">This copy of the page has no server, so the form does nothing. The scores below '
-    "are what the page wrote, unedited, from recordings its own violin played (YouTube cannot be "
+    "are what the page wrote, given the time signature, from recordings its own violin played (YouTube cannot be "
     f'downloaded where this was built). To make your own, run the page yourself: <a href="{REPOSITORY}'
     '#the-web-page">how</a>.</p>'
 )
 SCORE_NOTE = (
     '<p class="demo">A demo: the recording was played by the page\'s own violin from the tune\'s notes, '
-    "and the score is what the page wrote from it, unedited.</p>"
+    "and the score is what the page wrote from it, given the time signature, unedited.</p>"
 )
 STYLE = (".demo{color:var(--paper);font-style:italic;margin:.2em 0 1em}.demo a{color:var(--rosin)}"
          "form[inert]{opacity:.55}")
