@@ -19,5 +19,8 @@ What was changed, as the licence asks of a modified version:
 - they were renamed **V2S Schola** (family, full and PostScript names), so they are not
   mistaken for TeX Gyre Schola itself, and each file's description says what it is.
 
-The music symbols on the page are not in these files: they are drawn from the outlines of
-Verovio's Leipzig font as the page is made (`glyphs.py`).
+`music_symbols.json` holds the music symbols drawn on the page (`glyphs.py`): the outlines and
+boxes of sixteen symbols (the G clef, the fermata, three notes, a dot and the digits of time
+signatures), copied unchanged from **Leipzig**, the font that comes with Verovio 6.4.1. Leipzig was
+created by Etienne Darbellay, Jean-François Marti, Laurent Pugin and Klaus Rettinghaus and is
+licensed under the SIL Open Font License 1.1 (`LEIPZIG-OFL.txt`, here), as this file is.

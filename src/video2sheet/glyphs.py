@@ -1,7 +1,8 @@
 """Music symbols for the web page, from the Leipzig font that Verovio engraves the score with.
 
-Verovio ships each symbol's outline (`data/Leipzig/<code>.xml`: a path in font units, y
-upwards, 250 units to a staff space) and every symbol's box (`data/Leipzig.xml`). The page
+`assets/music_symbols.json` holds the few symbols the page needs, copied from the font: each
+one's outline (a path in font units, y upwards, 250 units to a staff space) and its box. They
+are kept here because Verovio's own copy moves between versions (6.5 has no outlines). The page
 draws them as inline SVG, so its clef, time signatures and tempo marks match the score's and
 no music font is sent. The codes are SMuFL's (https://w3c.github.io/smufl/).
 """
@@ -9,7 +10,7 @@ no music font is sent. The codes are SMuFL's (https://w3c.github.io/smufl/).
 from __future__ import annotations
 
 import functools
-import xml.etree.ElementTree as ET
+import json
 from fractions import Fraction
 from pathlib import Path
 
@@ -22,29 +23,20 @@ _NS = 'xmlns="http://www.w3.org/2000/svg"'
 
 
 @functools.cache
-def _data() -> Path:
-    import verovio
-
-    return Path(verovio.__file__).parent / "data"
+def _symbols() -> dict[str, dict]:
+    return json.loads((Path(__file__).parent / "assets" / "music_symbols.json").read_text(encoding="utf-8"))
 
 
-@functools.cache
-def _boxes() -> dict[str, tuple[float, float, float, float, float]]:
-    """Each symbol's box: left, bottom, width, height (y upwards) and how far the next one starts."""
-    root = ET.parse(_data() / "Leipzig.xml").getroot()
-    return {
-        g.get("c"): tuple(float(g.get(name)) for name in ("x", "y", "w", "h", "h-a-x"))
-        for g in root.iter("g") if g.get("c")
-    }
+def _box(code: str) -> tuple[float, float, float, float, float]:
+    """A symbol's box: left, bottom, width, height (y upwards) and how far the next one starts."""
+    return tuple(_symbols()[code]["box"])
 
 
-@functools.cache
 def outline(code: str) -> str:
     """A symbol's outline (SVG path data, y upwards as in the font)."""
-    path = ET.parse(_data() / "Leipzig" / f"{code}.xml").getroot().find("path")
-    if path is None or not path.get("d"):
-        raise ValueError(f"Verovio has no outline for the music symbol {code}.")
-    return path.get("d")
+    if code not in _symbols():
+        raise ValueError(f"There is no outline for the music symbol {code}: add it to assets/music_symbols.json.")
+    return _symbols()[code]["outline"]
 
 
 def path(code: str, x: float = 0, y: float = 0) -> str:
@@ -62,7 +54,7 @@ def svg(body: str, box: tuple[float, float, float, float], height: float, label:
 
 
 def symbol(code: str, height: float, label: str = "", css: str = "glyph") -> str:
-    left, bottom, width, tall, _ = _boxes()[code]
+    left, bottom, width, tall, _ = _box(code)
     return svg(path(code), (left, -(bottom + tall), width, tall), height, label, css)
 
 
@@ -72,7 +64,7 @@ def _digits(number: str, y: float) -> tuple[str, float]:
     for digit in number:
         code = f"E08{digit}"
         parts.append(path(code, x, y))
-        x += _boxes()[code][4]
+        x += _box(code)[4]
     return "".join(parts), x
 
 
@@ -91,11 +83,11 @@ def beat_note(beat_quarters: Fraction, height: float, css: str = "glyph") -> str
     """The note a metronome mark counts in: a quarter, a dotted quarter (6/8), a half (2/2)..."""
     dotted = beat_quarters not in NOTES and beat_quarters * 2 / 3 in NOTES
     code = NOTES[beat_quarters * 2 / 3 if dotted else beat_quarters]
-    left, bottom, width, tall, advance = _boxes()[code]
+    left, bottom, width, tall, advance = _box(code)
     body = path(code)
     if dotted:
         body += path(DOT, advance + 70, 0)
-        width = advance + 70 + _boxes()[DOT][2]
+        width = advance + 70 + _box(DOT)[2]
     names = {Fraction(2): "half note", Fraction(1): "quarter note", Fraction(1, 2): "eighth note"}
     label = ("dotted " if dotted else "") + names[beat_quarters * 2 / 3 if dotted else beat_quarters]
     return svg(body, (left, -(bottom + tall), width, tall), height, label, css)
@@ -123,7 +115,7 @@ def staff(codes: tuple[str, ...] = (CLEF,), width: float | None = None, lines: s
             x += body_width + SPACE * 0.8
         else:
             parts.append(path(code, x, 0))
-            x += _boxes()[code][4] + SPACE * 0.8
+            x += _box(code)[4] + SPACE * 0.8
     width = width or x
     rules = "".join(f'<rect x="0" y="{SPACE * (1 - line) - 6:g}" width="{width:g}" height="12"/>' for line in range(5))
     top, bottom = -1100, 680  # the G clef reaches 1.3 staff spaces above the top line, 1.6 below the bottom one

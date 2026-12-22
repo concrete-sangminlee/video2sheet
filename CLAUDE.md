@@ -41,7 +41,7 @@ again when `pulse.attack_features` changes.
     it can call, `prompt.py` its instructions, `provision.py` creates or updates it,
     `runner.py` drives a session, `make.py` is the whole job.
   - `spending.py` is the monthly limit; `web.py` the password-protected page
-    (`serve`), with its music symbols from `glyphs.py` (Verovio's Leipzig outlines) and
+    (`serve`), with its music symbols from `glyphs.py` (outlines from the Leipzig font) and
     its fonts in `assets/`; `check.py` the readiness report; `cli.py` the commands; `home.py` where
     state is kept (`VIDEO2SHEET_HOME`, else `~/.video2sheet`).
 - `deploy/`: `home/` runs the page on a computer at home (Docker Compose),

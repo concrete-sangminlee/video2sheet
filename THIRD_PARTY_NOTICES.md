@@ -25,11 +25,17 @@ harmonic and filtered-noise synthesizers and its reverb, which are
 Copyright Google LLC, Apache License 2.0. <https://github.com/magenta/ddsp>
 Engel, Hantrakul, Gu and Roberts, "DDSP: Differentiable Digital Signal Processing", ICLR 2020.
 
+## Leipzig
+
+The web page's music symbols (`src/video2sheet/assets/music_symbols.json`) are outlines from the
+Leipzig font that comes with Verovio, by Etienne Darbellay, Jean-François Marti, Laurent Pugin and
+Klaus Rettinghaus. SIL Open Font License 1.1 (`src/video2sheet/assets/LEIPZIG-OFL.txt`).
+
 ## Installed as dependencies
 
 | Library | Used for | Licence |
 | --- | --- | --- |
-| [Verovio](https://www.verovio.org) | drawing the score; the web page's music symbols are outlines from its Leipzig font | LGPL-3.0; Leipzig: SIL Open Font License 1.1 |
+| [Verovio](https://www.verovio.org) | drawing the score | LGPL-3.0 |
 | [music21](https://github.com/cuthbertLab/music21) | writing MusicXML | BSD-3-Clause |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | downloading audio | Unlicense |
 | [yt-dlp-ejs](https://github.com/yt-dlp/ejs) and [Deno](https://deno.com) | reading YouTube's pages for yt-dlp | Unlicense; MIT |
