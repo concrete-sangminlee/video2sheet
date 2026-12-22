@@ -20,7 +20,7 @@ Video links only work from a home connection: YouTube refuses most downloads fro
 servers. For someone who should just paste a YouTube link on their phone and get the
 score, use a computer at home.
 
-To show what the page looks like without running it, `demo/site` is a copy with three
+To show what the page looks like without running it, `demo/site` is a copy with four
 finished scores that any static host can serve; [demo/README.md](../demo/README.md) puts it
 on Vercel in four steps. It cannot make scores: a host like Vercel runs no note model or
 ffmpeg, and no job of several minutes.

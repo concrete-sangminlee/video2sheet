@@ -60,7 +60,6 @@ _LOUDNESS_RANGE = 120.0
 _HARMONICS = 60  # the model's output: an amplitude, 60 harmonics' shares, 65 noise bands
 _NOISE_BIAS = -5.0
 _CHUNK = 2048  # frames decoded at once
-SILENT = -120.0  # dB: no sound
 
 # How a player bows the notes. The model sounds like a violin held at an even bow only in a
 # narrow band of its loudness input, about -26 to -22 dB: below it the sound trembles, and
@@ -69,6 +68,8 @@ SILENT = -120.0  # dB: no sound
 # ringing off) are given to the sound it makes.
 _BOWED = -24.0  # the model's loudness input while a note is bowed
 _BRIGHTER = 0.3  # of each dB louder, the part also given to the input (a firmer bow is brighter)
+_HUSHED = -120.0  # dB: the gain in a rest. The model's input stays at _BOWED there: silence in it
+#                  upsets the model, whose next notes then lose their fundamental (15 to 45 dB)
 _PHRASE = 4.0  # dB louder at the middle of a phrase than at its ends
 _PHRASE_GAP = 0.25  # seconds of rest that end a phrase
 _PITCH_TILT = 0.3  # dB louder for each semitone above the part's middle pitch
@@ -93,6 +94,8 @@ _HISS = 0.35  # of the bow's noise the model makes at that input, how much is ke
 # the fundamental where the violinist's are level, which thins the sound and makes it heard
 # an octave high; and its middle harmonics are weaker, its upper ones stronger, than the violinist's.
 _FUNDAMENTAL = (6.0, 66.0, 72.0)  # dB more fundamental up to MIDI 66 (F#4), none from 72 (C5), linearly between
+_FAINTEST = -18.0  # dB: the fundamental against the strongest harmonic, at the least. A violin's body
+#                     hardly carries the lowest notes' fundamentals, but the model's are down to 45 dB under
 _HARMONIC_DB = ((4, 7, 4.0), (8, 12, -4.0))  # harmonics first to last, dB
 
 
@@ -394,6 +397,7 @@ def sound_of(weights: dict[str, np.ndarray], f0_hz: np.ndarray, loudness_db: np.
 
     amplitude, shares, bands = decode(weights, f0_hz, loudness_db)
     shares = shares * _body(f0_hz)
+    shares[:, 0] = np.maximum(shares[:, 0], 10 ** (_FAINTEST / 20) * shares.max(axis=1))
     dry = _harmonic(f0_hz, amplitude, shares) + _HISS * _noise(bands, np.random.default_rng(seed))
     if gain_db is not None:
         at_frames = np.arange(len(gain_db)) * _HOP
@@ -453,7 +457,7 @@ def controls(notes: list[tuple[float, float, int]],
     rng = np.random.default_rng(seed)
     count = int((notes[-1][1] + _TAIL) * FRAME_RATE) + 1
     times = np.arange(count) / FRAME_RATE
-    pitch, loudness, gain = np.full(count, float(notes[0][2])), np.full(count, SILENT), np.zeros(count)
+    pitch, loudness, gain = np.full(count, float(notes[0][2])), np.full(count, _BOWED), np.full(count, _HUSHED)
     middle = float(np.median([note[2] for note in notes]))
     phrase = _phrases(notes)
     for index, (start, end, midi) in enumerate(notes):
@@ -471,9 +475,11 @@ def controls(notes: list[tuple[float, float, int]],
         into = times[first:last] - start
         bite = np.exp(-into / _BITE[1]) * (into > attack / 2)
         bowed = _BOWED + _BRIGHTER * louder
-        taken = bowed - 6.0 if joined else -80.0  # where the input starts: a change of bow, a rest
+        taken = bowed - 6.0  # where the input starts, as the bow takes the string
         heard = taken + (bowed - taken) * (1 - np.exp(-3 * into / attack)) + _BITE[0] * bite
         sound = louder + _BITE[0] * bite
+        if not joined:  # out of silence
+            sound = sound - 60 * np.exp(-5 * into / attack)
         if length > 0.5:
             through = into / length
             sound += _SWELL[0] * np.sin(np.pi * np.clip(through / 0.85, 0, 1))
@@ -493,10 +499,10 @@ def controls(notes: list[tuple[float, float, int]],
             loudness[last:stop] = heard[last - first - 1]
             gain[last:stop] = sound[last - first - 1] - 30 * fade / ring
             if stop > last:  # and stays quiet until the next note
-                gain[stop:int(round(following[0] * FRAME_RATE)) if following else count] = gain[stop - 1]
+                gain[stop:int(round(following[0] * FRAME_RATE)) if following else count] = _HUSHED
             if following:  # the left hand is ready on the next note before the bow is
                 pitch[stop:] = following[2]
-    loudness = _smooth(np.maximum(loudness, SILENT), 3)
+    loudness = _smooth(loudness, 3)
     gain = _smooth(gain, 3)
     pitch = _smooth(pitch, _GLIDE)
     drift = _smooth(rng.normal(0, 1, count), 60)

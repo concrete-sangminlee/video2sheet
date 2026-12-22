@@ -1,6 +1,7 @@
 """Measure how the violin that plays scores back (voice.py) compares with a real violinist.
 
     python benchmarks/violin_sound.py --bach10 /path/Bach10 [--half test|train|all]
+    python benchmarks/violin_sound.py --tunes [--half test|train|all]
 
 Each piece's violin line, as the Bach10 violinist played it (bach10.violin_notes), is
 played by voice.py; both are measured where the pitch holds steady, the violinist's from
@@ -13,6 +14,13 @@ the dataset's own pitch track:
   right   share of the violin's notes the note model finds in voice.py's sound (right pitch,
           start within 100 ms)
   octave  notes it finds an octave above one being played, for every hundred played
+
+With `--tunes` it instead plays 40 folk tunes (folk.py), which unlike the chorales are full of
+short notes and small rests, and needs no recordings:
+
+  right   share of the notes played that the note model finds (right pitch, within 150 ms)
+  extra   share of the notes it finds that were not played
+  octave  as above
 
 Needs the violin sound (`video2sheet get-violin`). Data as in bach10.py; pieces 1, 3, 5, 7
 and 9 are the half to fit on (--half train); the even ones are held out and reported by
@@ -108,8 +116,10 @@ def profile(levels: np.ndarray, midi: np.ndarray, band: tuple[int, int]) -> np.n
     return np.nanmedian(levels[chosen], axis=0)
 
 
-def heard(samples: np.ndarray, notes: list[tuple[float, float, int]]) -> tuple[int, int]:
-    """Notes the note model finds in the sound, and notes it finds an octave above one played."""
+def heard(samples: np.ndarray, notes: list[tuple[float, float, int]],
+          within: float = HEARD_WITHIN) -> tuple[int, int, int]:
+    """Notes the note model finds in the sound, notes it finds an octave above one played, and
+    all it finds."""
     import soundfile
 
     with tempfile.TemporaryDirectory() as folder:
@@ -119,22 +129,53 @@ def heard(samples: np.ndarray, notes: list[tuple[float, float, int]]) -> tuple[i
     used: set[int] = set()
     for start, _, pitch in notes:
         near = [(abs(note.start - start), index) for index, note in enumerate(found)
-                if note.pitch == pitch and index not in used and abs(note.start - start) < HEARD_WITHIN]
+                if note.pitch == pitch and index not in used and abs(note.start - start) < within]
         if near:
             used.add(min(near)[1])
     octave = sum(1 for index, note in enumerate(found) if index not in used
                  and any(note.pitch == pitch + 12 and start - 0.05 <= note.start <= end for start, end, pitch in notes))
-    return len(used), octave
+    return len(used), octave, len(found)
+
+
+def play_tune(job) -> tuple[int, int, int, int]:
+    """One folk tune's first 25 seconds: notes played, right, found, and an octave above."""
+    from folk import perform
+
+    seed, tune = job
+    played = perform(tune, seed=seed)[0]
+    first = played[0].start
+    notes = [(n.start - first + 0.6, n.end - first + 0.6, n.pitch) for n in played if n.start < first + 25]
+    right, octave, found = heard(voice.render(notes, seed=seed), notes, within=0.15)
+    return len(notes), right, found, octave
+
+
+def measure_tunes(half: str, count: int = 40) -> None:
+    from multiprocessing import Pool
+
+    from folk import tunes
+
+    chosen = tunes(half)
+    step = max(1, len(chosen) // count)
+    with Pool(4) as pool:
+        rows = pool.map(play_tune, list(enumerate(chosen[::step][:count])), chunksize=1)
+    played, right, found, octave = np.sum(rows, axis=0)
+    print(f"voice.py playing folk tunes ({half}, {len(rows)} tunes, {played} notes): right {right / played:.3f}   "
+          f"extra {1 - right / found:.3f}   octave {100 * octave / played:.1f}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--bach10", type=Path, required=True, help="the Bach10 folder (01-AchGottundHerr, ...)")
+    parser.add_argument("--bach10", type=Path, help="the Bach10 folder (01-AchGottundHerr, ...)")
+    parser.add_argument("--tunes", action="store_true", help="play folk tunes instead, which have rests")
     parser.add_argument("--half", choices=("test", "train", "all"), default="test",
                         help="which pieces: the even ones (default), the odd ones used for fitting, or all")
     args = parser.parse_args()
     if not voice.available():
         raise SystemExit("The violin sound is not downloaded: run `video2sheet get-violin` first.")
+    if args.tunes:
+        return measure_tunes(args.half)
+    if not args.bach10:
+        parser.error("give --bach10 (the Bach10 folder) or --tunes")
     folders = sorted(p for p in args.bach10.iterdir() if p.is_dir() and p.name[:2].isdigit())
     if not folders:
         raise SystemExit(f"No Bach10 pieces in {args.bach10}.")
@@ -147,7 +188,7 @@ def main() -> None:
         theirs.append(violinist(folder))
         samples, levels, midi = ours(notes)
         mine.append((levels, midi))
-        found, above = heard(samples, notes)
+        found, above, _ = heard(samples, notes)
         played, right, octave = played + len(notes), right + found, octave + above
         print(f"{folder.name:30s} right {found / len(notes):.2f}  octave {100 * above / len(notes):.1f}")
 
