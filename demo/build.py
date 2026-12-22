@@ -34,6 +34,7 @@ TUNES = {  # benchmark piece -> title on the page
     "amazing_grace": "Amazing Grace",
     "greensleeves": "Greensleeves",
     "ode_to_joy": "Ode to Joy",
+    "minuet_in_g": "Minuet in G",
 }
 FILES = {"pdf": "score.pdf", "html": "score.html", "audio": "score.mp3", "original": "original.mp3",
          "musicxml": "score.musicxml", "midi": "score.mid", "performance_midi": "performance.mid"}

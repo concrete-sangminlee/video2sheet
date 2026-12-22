@@ -257,10 +257,12 @@ def test_notes_are_bowed_as_a_player_would():
     assert 0.2 < np.ptp(semitones[frames(0.5, 0.9)]) < 0.7
     assert np.median(semitones[frames(2.0, 2.4)]) == pytest.approx(76, abs=0.1)
 
-    # the model is bowed in the band where it sounds steady; silent in the rest
+    # the model is bowed in the band where it sounds steady, in the rest too: silence there upsets
+    # it, and the notes after it lose their fundamental. The gain makes the rest silent.
     assert (np.abs(loudness[frames(0.15, 0.85)] - voice._BOWED) < 3.5).all()
-    assert (loudness[frames(2.1, 2.45)] <= voice.SILENT + 1).all()
-    assert loudness[0] < -60 and loudness.max() < -15
+    assert (np.abs(loudness[1:] - voice._BOWED) < 12).all()
+    assert (gain[frames(2.1, 2.45)] < -40).all() and gain[0] < -40
+    assert gain[frames(2.6, 2.7)].min() > -10  # and the next note speaks at once
 
     # the same pitch again: a clear new stroke of the bow
     assert gain[frames(0.95, 1.02)].min() < gain[frames(0.5, 0.8)].mean() - 10

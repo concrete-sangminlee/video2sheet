@@ -497,11 +497,17 @@ playing the same lines (`benchmarks/violin_sound.py`, fitted on the odd pieces).
 low notes had their second harmonic 6.5 dB above the fundamental where the violinist's are
 level, which made them thin and, to the note model, an octave too high; low notes now get
 up to 6 dB more fundamental, and every note a little more of its 4th to 7th harmonics and
-less of its 8th to 12th. On the held-out pieces the first 12 harmonics come 4.3 dB from the
-violinist's on average (was 5.2); the fundamental against the second, from D4 to G#4, is
-+5.1 dB against the violinist's +4.8 (was −0.3), and from A4 to E5 +6.4 against +3.5
-(was +5.1, so a little worse there). The note model finds 98.0% of the notes in its sound
-(was 97.6%); in the five tunes of the demo, it hears 12 notes an octave high instead of 30.
+less of its 8th to 12th. On the held-out pieces the first 12 harmonics come 2.6 dB from the
+violinist's on average; the fundamental against the second, from D4 to G#4, is +4.9 dB
+against the violinist's +4.8, and from A4 to E5 +5.3 against +3.5.
+
+In a rest the model goes on being bowed and only its sound is turned off. It used to be given
+silence there, which upset it: the notes after a rest lost their fundamental, sounded an octave
+high and spoke a tenth of a second late. On 40 held-out folk tunes the note model now finds 96%
+of the notes in its sound (was 80%), 3% of what it finds was not played (was 18%), and it hears
+0.3 notes in a hundred an octave high (was 8.8). The harmonics came closer too (2.6 dB, was
+4.3). The lowest notes, below C4, still have a fainter fundamental than the rest, and a long
+note with vibrato is sometimes heard as two.
 
 ## Develop
 
@@ -561,8 +567,9 @@ python benchmarks/bach10.py --bach10 Bach10 [--solo] [--room]
 
 `benchmarks/violin_sound.py` (same data, and the violin sound from `video2sheet get-violin`)
 measures the violin that plays scores back against the Bach10 violinist: how close its
-harmonics come, and how many notes the note model finds in it. Changes to `voice.py` are
-judged by it, on the held-out half by default.
+harmonics come, and how many notes the note model finds in it; `--tunes` plays it folk tunes
+instead, which have rests, and needs no recordings. Changes to `voice.py` are judged by both,
+on the held-out half by default.
 
 ## Credits
 

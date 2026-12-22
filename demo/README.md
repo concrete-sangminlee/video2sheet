@@ -1,14 +1,15 @@
 # The demo
 
-`site/` is the web page as it looks with three finished scores, saved as plain files, so
+`site/` is the web page as it looks with four finished scores, saved as plain files, so
 it can be put online where nothing runs, such as Vercel or GitHub Pages. Its form does
 nothing. The scores open, play, mark the bar being played and switch to the recording
 there, just as on the real page.
 
 YouTube cannot be downloaded where it was built. So each recording was played by the
 page's own violin (`voice.py`) from a public-domain tune's notes, with a player's small
-unevenness: Amazing Grace, Greensleeves and Ode to Joy. Each score is what the page then
-wrote from that recording with the time signature chosen in the form, unedited.
+unevenness: Amazing Grace, Greensleeves, Ode to Joy and the Minuet in G. Each score is what the page then
+wrote from that recording with the time signature chosen in the form, unedited. (Twinkle, Twinkle, Little Star is left out:
+its bar lines still come out half a bar off.)
 
 ## Put it on Vercel
 
@@ -37,5 +38,5 @@ python demo/build.py
 ```
 
 It runs the real page on this computer with a password made up for the run, makes the
-three scores and writes `demo/site` afresh. Name pieces from `benchmarks/pieces.py` to make
+four scores and writes `demo/site` afresh. Name pieces from `benchmarks/pieces.py` to make
 others.

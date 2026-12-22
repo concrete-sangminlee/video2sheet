@@ -20,7 +20,8 @@ report the numbers in the pull request. Changes to `transcribe.py` or to violin 
 are also judged by `benchmarks/violin.py` and `benchmarks/bach10.py` (real recordings),
 each with and without `--solo`, each also with `--room`; changes to how a single line is
 followed (`pulse.single_line`, `MELODY_BEAT_BONUS`) by `real.py --melody` too; changes to
-the playback violin (`voice.py`) by `benchmarks/violin_sound.py`.
+the playback violin (`voice.py`) by `benchmarks/violin_sound.py`,
+with `--bach10` and with `--tunes`.
 Changes to `pulse.py` or `rhythm.py` are also judged by `benchmarks/folk.py` (folk tunes from
 music21's corpus, with and without `--accompanied`); the network that judges beats
 (`models/beat_evidence.npz`) is fitted by `benchmarks/fit_evidence.py`, and must be fitted
@@ -46,7 +47,7 @@ again when `pulse.attack_features` changes.
     state is kept (`VIDEO2SHEET_HOME`, else `~/.video2sheet`).
 - `deploy/`: `home/` runs the page on a computer at home (Docker Compose),
   `huggingface/` as a Space; `docs/deploy.md` walks through both.
-- `demo/`: `site/` is the page saved with three finished scores, for a static host
+- `demo/`: `site/` is the page saved with four finished scores, for a static host
   (Vercel); `build.py` makes it with the real page. Build it again after changing the page.
 - `tests/`: `synth.py` renders test audio; `benchmarks/` is on the test path too
   (`pieces.py` is shared), see `tests/conftest.py`.
