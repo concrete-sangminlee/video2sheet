@@ -62,6 +62,12 @@ measured on the odd-numbered pieces of [Bach10 v1.1](https://github.com/flippy-f
 (Zhiyao Duan and Bryan Pardo; `benchmarks/violin_sound.py`); no data from it is stored.
 
 `benchmarks/real_pairs.csv` (which annotation belongs to which MAESTRO file, and at
-what offset) was worked out for this project. The 22 weights in
-`src/video2sheet/pulse.py` were fitted on the training half of these performances
-(`benchmarks/fit_evidence.py`); no data from them is stored.
+what offset) was worked out for this project. The weights of the network that
+judges beats (`src/video2sheet/models/beat_evidence.npz`) were fitted on the training half
+of these performances and on half of the folk tunes of three collections that come with
+[music21](https://github.com/cuthbertLab/music21) (`benchmarks/fit_evidence.py`): the Essen
+folksong collection (Helmut Schaffrath and Ewa Dahlig-Turek; ABC versions by Seymour
+Shlien; its legal status is described there as unclear, with permission for non-commercial
+use), O'Neill's *Music of Ireland* and *Ryan's Mammoth Collection*. No performance or tune is
+stored. MAESTRO and the Essen collection are offered for non-commercial use: consider that
+before using these weights commercially, or fit your own.

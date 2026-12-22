@@ -36,31 +36,48 @@ bar lines annotated by hand in ASAP), from the notes as played:
 
 | | Beats found | Pulse found | Bar lines found |
 | --- | --- | --- | --- |
-| this version | 0.66 | 0.73 | 0.44 |
-| the previous version (one tempo per piece) | 0.53 | 0.63 | 0.28 |
+| this version | 0.72 | 0.79 | 0.55 |
+| the version before (each note judged on its own) | 0.66 | 0.73 | 0.44 |
+| the first version (one tempo per piece) | 0.53 | 0.63 | 0.28 |
 
 These are F-measures (1.0 is perfect) with 70 ms of leeway. "Pulse" also accepts the
 beat at twice, half, three times or a third of the annotated speed, which still reads.
-Steady music does best (Bach: pulse 0.87); free-tempo Romantic music is hardest. Long,
+Steady music does best (Bach: pulse 0.93); free-tempo Romantic music is hardest. Long,
 expressive pieces usually need their bar lines checked: tell it the time signature and
 tempo, or let the agent in `make` compare readings.
 
+Which notes fall on a beat, and which start a bar, is judged by a small neural network
+(90 KB, run in NumPy) that looks at some thirty notes either way. It learned from other
+recorded performances and from folk tunes.
+
 A single line (a violin, flute or voice alone) has no bass or chords to go by, so it is
-followed with evidence learned from the top line of the same performances. On the top
-line of those 210:
+harder. On the top line of those 210 performances, before → after the network:
 
 | | Beats found | Pulse found | Bar lines found |
 | --- | --- | --- | --- |
-| this version | 0.53 | 0.58 | 0.28 |
-| with the piano's evidence | 0.47 | 0.54 | 0.21 |
+| top line of the piano performances | 0.53 → 0.58 | 0.58 → 0.62 | 0.28 → 0.30 |
+
+Simple tunes come out better. On 807 folk songs and dances that were not used to build it
+(from the collections that come with music21, performed by the computer with a player's
+uneven timing, missed notes and all; `benchmarks/folk.py`):
+
+| | Bar lines found | Time signature, tempo and bar lines right | Readable |
+| --- | --- | --- | --- |
+| the tune alone | 0.43 → 0.78 | 15% → 50% | 39% → 72% |
+| with simple chords under it | 0.83 → 0.99 | 57% → 92% | 89% → 100% |
+
+The chords there are plainer than a real accompaniment, so expect less of a real one.
+Tunes in 6/8 gained the least, and their beats got worse: found 0.80 → 0.75 alone and
+0.92 → 0.89 with chords, though more of their bar lines are right (0.42 → 0.73 and
+0.92 → 0.97).
 
 **A built-in test set** of nine short public-domain pieces, performed with human-like
 timing at one steady tempo and rendered with a piano soundfont:
 
 | Note model | Notes found (F1) | Key right | Meter exact | Meter readable | Notes in the right place | Right length |
 | --- | --- | --- | --- | --- | --- | --- |
-| `piano` (optional extra) | 1.00 | 9 / 9 | 5 / 9 | 7 / 9 | 100% (6 pieces) | 98% |
-| `general` (built in) | 0.93 | 9 / 9 | 3 / 9 | 7 / 9 | 93% (5 pieces) | 90% |
+| `piano` (optional extra) | 1.00 | 9 / 9 | 5 / 9 | 8 / 9 | 100% (5 pieces) | 99% |
+| `general` (built in) | 0.93 | 9 / 9 | 4 / 9 | 8 / 9 | 93% (5 pieces) | 91% |
 
 "Readable" means the score is correct but written another way than the original,
 for example 4/4 with eighth notes where the composer wrote 2/4 with sixteenths.
@@ -68,8 +85,9 @@ The last two columns are measured on the pieces whose bar lines match: is each n
 in the right spot of the right bar, and does it have the right note value.
 
 When it is told the time signature and tempo (`--time`, `--bpm`, or the agent working
-them out), the piano model gets the bars right in all nine pieces, with every note in
-place and 98% of them the right length.
+them out), the piano model gets the bars right in eight of the nine pieces, with every note
+in place and 99% of them the right length. The ninth, the syncopated Entertainer, was right
+before the network; its bar lines now need one tap on the page.
 
 **Violin parts** are measured the same way (`benchmarks/violin.py`): the tunes above and
 three pieces written for the purpose (a held melody over moving arpeggios, a waltz, a tune
@@ -81,23 +99,23 @@ the Opus audio coding a video site stores:
 
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
-| violin with piano | 91% | 96% | 2% | 93% | 8 / 11 |
+| violin with piano | 91% | 96% | 2% | 92% | 10 / 11 |
 | violin alone | 93% | 98% | 0% | 94% | 7 / 11 |
-| violin with piano, in a room | 84% | 88% | 9% | 83% | 8 / 11 |
-| violin alone, in a room | 85% | 88% | 2% | 84% | 6 / 11 |
+| violin with piano, in a room | 84% | 88% | 10% | 83% | 10 / 11 |
+| violin alone, in a room | 85% | 88% | 2% | 84% | 8 / 11 |
 
-A violin alone gives the beat little to hold on to (no bass, no chords), so it uses the
-single-line evidence above. Its bar lines usually still need `--time` and `--bpm`, and
-even then they land in the wrong place in 3 of the 11 pieces (4 of 11, and 4 readable
-unaided, with the piano's evidence), and in 4 of the 11 in a room. With a piano, the
+A violin alone gives the beat little to hold on to (no bass, no chords). Its bar lines
+often still need `--time` and `--bpm`, and even then they land in the wrong place in 3 of
+the 11 pieces, and in 4 of the 11 in a room. With a piano, the
 piano's bass and chords carry the beat. Under the score, the page offers other placings
 of the beats and bar lines ("Bar lines one beat later") to write it again from in a few
-seconds; across these four sets, one of them puts the bar lines right in 6 of the 11
-times they land wrong with the meter given (3 of the 4 with the piano, 3 of the 7 alone).
+seconds; across these four sets, one of them puts the bar lines right in 7 of the 11
+times they land wrong with the meter given (all 4 with the piano, 3 of the 7 alone).
 The time signature alone, which the page asks for next to the instrument, already helps
-a violin alone: its bar lines come out right in 4 of the 11 pieces, and in 3 more with
-one tap, against 2 and 2 more when nothing is given (in a room: 4 and 3 more, against 1
-and 3 more).
+a violin alone: its bar lines come out right in 5 of the 11 pieces, and in 3 more with
+one tap, against 4 and 3 more when nothing is given (in a room: 6 and 1 more, against 5
+and 1 more). Before the network it was 2 and 2 more with nothing given (in a room, 1 and 3
+more).
 
 In a room the reverb blurs where notes start: 7 (alone) to 8 (with piano) more in a
 hundred of the melody's notes are missed, and the piano's echo gets into the violin part
@@ -106,9 +124,7 @@ it only faintly; the note's sound grows strong a tenth of a second or more later
 put many violin notes a sixteenth late. A violin note heard only from its sound starts at
 that faint attack: with the piano in a room, melody notes heard 75% → 82%, written in the
 right place 80% → 85%, stray notes 16% → 10%; alone in a room, in the right place
-81% → 86%, stray notes 5% → 2%; clean with the piano, heard 87% → 90%. One piece got
-worse: with the piano in a room, the beats of Ode to Joy now start a tenth of a second
-off, and no offered placing puts its bar lines right any more. Where the accompaniment's
+81% → 86%, stray notes 5% → 2%; clean with the piano, heard 87% → 90%. Where the accompaniment's
 chord is attacked a moment before the violin's note and keeps sounding under it, its top
 note is not taken for the violin (with the piano in a room, in the right place 85% → 86%,
 stray notes 10% → 9%; on the real recordings below, stray notes 34% → 32%).
@@ -123,10 +139,16 @@ in a row, both written right, that stand as many beats apart as in the score:
 
 | | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Rhythm right | Bar lines right (F) | After one tap | And two moves from a bar on |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| violin with three winds | 80% | 86% | 27% | 69% | 0.31 | 0.46 | 0.65 |
-| violin alone | 88% | 92% | 8% | 74% | 0.23 | 0.33 | 0.53 |
-| with three winds, in a room | 73% | 80% | 26% | 70% | 0.32 | 0.44 | 0.59 |
-| alone, in a room | 80% | 83% | 8% | 78% | 0.18 | 0.32 | 0.51 |
+| violin with three winds | 80% | 86% | 27% | 71% | 0.32 | 0.44 | 0.60 |
+| violin alone | 88% | 94% | 6% | 76% | 0.39 | 0.43 | 0.64 |
+| with three winds, in a room | 73% | 80% | 27% | 70% | 0.30 | 0.41 | 0.55 |
+| alone, in a room | 80% | 82% | 5% | 69% | 0.41 | 0.46 | 0.63 |
+
+The network that judges the beats did much for the violin alone (bar lines right 0.23 → 0.39,
+in a room 0.18 → 0.41) and nothing for the violin among winds: there the bar lines stayed
+where they were (0.31 → 0.32, in a room 0.32 → 0.30), and after two moves they come out a
+little worse (0.65 → 0.60, in a room 0.59 → 0.55). Alone in a room the rhythm got worse too
+(78% → 69%).
 
 The notes of a violin alone hold up: nine in ten are written with the right pitch in the
 right place. Under winds that play in the violin's own register and attack with it,
@@ -137,7 +159,7 @@ step; with a piano or a steadier tempo they come out much better (above), but ru
 the same on a smaller scale. No placing of the whole piece mends that, so the page also
 moves the bar lines from a given bar on, leaving out the beats the held note was counted
 with and marking that note with a fermata: two such moves, where a reader sees the bars go
-wrong, take the bar lines from 0.46 to 0.65 with the winds and from 0.33 to 0.53 alone
+wrong, take the bar lines from 0.44 to 0.60 with the winds and from 0.43 to 0.64 alone
 (last column). Leaving those beats out without being asked was tried and dropped: telling
 a fermata from a written long note took assuming that the phrases end on the same beat
 each time, as a hymn's do, and even kept to long holds that put right bar lines wrong in
@@ -518,10 +540,16 @@ annotations, which are downloaded separately; the script's help says where from:
 python benchmarks/real.py --maestro maestro-v3.0.0 --annotations asap/annotations/beats
 ```
 
-It reports on the half of the pieces that was not used to fit the beat evidence
-(`benchmarks/fit_evidence.py`); `--half train` or `--half all` for the others.
-`--melody` keeps only the top line of each performance, as a violin alone would play
-it; `fit_evidence.py --melody` fits the evidence for a single line on it.
+It reports on the half of the pieces that was not used to fit the beat evidence;
+`--half train` or `--half all` for the others. `--melody` keeps only the top line of each
+performance, as a violin alone would play it.
+
+`benchmarks/folk.py` measures the same on folk tunes from music21's corpus, alone or with
+`--accompanied`, and needs nothing downloaded; it too reports the half not used for fitting.
+
+`benchmarks/fit_evidence.py` fits the network that judges the beats
+(`src/video2sheet/models/beat_evidence.npz`) on the training halves of both. It needs
+PyTorch and the same downloads as `real.py`, and takes about ten minutes.
 
 `benchmarks/bach10.py` measures violin parts on real recordings: the Bach10 chorales,
 downloaded separately (its help says where from). Like `real.py` it reports the held-out

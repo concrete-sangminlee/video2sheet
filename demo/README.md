@@ -8,7 +8,7 @@ there, just as on the real page.
 YouTube cannot be downloaded where it was built. So each recording was played by the
 page's own violin (`voice.py`) from a public-domain tune's notes, with a player's small
 unevenness: Amazing Grace, Greensleeves and Ode to Joy. Each score is what the page then
-wrote from that recording, unedited.
+wrote from that recording with the time signature chosen in the form, unedited.
 
 ## Put it on Vercel
 

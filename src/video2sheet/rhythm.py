@@ -389,11 +389,13 @@ def _total(
 # bar lines it chose. Tuned on the training half of benchmarks/real.py together with the
 # synthetic pieces of benchmarks/run.py. When the tempo is given, the tracker's own bar
 # lines help little on real performances and mislead on the synthetic pieces, so the bar
-# lines are then left to how well the notes fit.
+# lines are then left to how well the notes fit. The path weight was chosen on the training
+# half of the folk tunes (benchmarks/folk.py): it tells four beats to the bar from three.
 _TRACKED_LEVEL_BONUS = 5.0
 _REGROUPED_BONUS = 2.5  # the tracked bars, regrouped (6/8 read as 3/4 and the other way)
 _PATH_PHASE_BONUS = 2.5
 _REPEAT_WEIGHT = 6.0  # rhythm repeating bar by bar (see _repetition)
+_PATH_WEIGHT = 0.3  # how much worse the tracker found this bar length than its best one
 
 
 @dataclass
@@ -468,6 +470,7 @@ def _readings(notes: list[Note], bpm_hint: float | None, time_signature: str | N
         level_bonus["off the beat"] = _TRACKED_LEVEL_BONUS
     results: list[Meter] = []
     for path in paths:
+        behind = path.score - paths[0].score  # 0 for the bar length that fits best, else negative
         for level in _levels(path):
             per_bar = level.per_bar
             wanted = [triple for triple, n in shapes if n == per_bar and triple in level.triple]
@@ -490,6 +493,7 @@ def _readings(notes: list[Note], bpm_hint: float | None, time_signature: str | N
                         _total(fit, harmony, starts_bar, bpm, per_bar, signature, bpm_hint)
                         + level_bonus.get(level.name, 0.0)
                         + _REPEAT_WEIGHT * repeat
+                        + _PATH_WEIGHT * behind
                         + (_PATH_PHASE_BONUS if phase == path_phase and not bpm_hint else 0.0)
                     )
                     results.append(

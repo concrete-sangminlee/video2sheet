@@ -19,9 +19,13 @@ The benchmarks are slow and need extra files; see "Develop" in the README.
 report the numbers in the pull request. Changes to `transcribe.py` or to violin parts
 are also judged by `benchmarks/violin.py` and `benchmarks/bach10.py` (real recordings),
 each with and without `--solo`, each also with `--room`; changes to how a single line is
-followed (`pulse.single_line`, the `MELODY_` weights) by `real.py --melody` too; changes to
+followed (`pulse.single_line`, `MELODY_BEAT_BONUS`) by `real.py --melody` too; changes to
 the playback violin (`voice.py`) by `benchmarks/violin_sound.py`.
-`real.py` and `bach10.py` report the held-out half by default; never tune on it.
+Changes to `pulse.py` or `rhythm.py` are also judged by `benchmarks/folk.py` (folk tunes from
+music21's corpus, with and without `--accompanied`); the network that judges beats
+(`models/beat_evidence.npz`) is fitted by `benchmarks/fit_evidence.py`, and must be fitted
+again when `pulse.attack_features` changes.
+`real.py`, `folk.py` and `bach10.py` report the held-out half by default; never tune on it.
 
 ## Layout
 
