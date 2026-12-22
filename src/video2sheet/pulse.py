@@ -54,6 +54,7 @@ FEATURES = (
 )
 NETWORK = Path(__file__).parent / "models" / "beat_evidence.npz"
 MELODY_BEAT_BONUS = 1.0  # added to Settings.beat_bonus for a single line, whose evidence is weaker
+MELODY_TEMPO_CHANGE = 60.0  # in place of Settings.tempo_change for a single line: little else says where its beat is
 
 _NEAR = 0.35  # seconds: attacks this close are neighbours
 _REGION = 1.0  # seconds either side that set the local register, loudness and pace
@@ -66,7 +67,8 @@ class Settings:
     shortest: float = 0.25  # seconds per beat
     longest: float = 1.6
     steps: int = 64  # tempo resolution between shortest and longest
-    max_skip: int = 3  # a step may cover up to this many beats
+    max_skip: int = 6  # a step may cover up to this many beats: a note held for a bar or more
+    longest_step: float = 4.8  # seconds a step may cover; after a longer pause the beat is picked up again
     tempo_change: float = 25.0  # cost per squared octave of tempo change between beats
     usual_tempo: float = 100.0  # beats per minute
     tempo_pull: float = 0.3  # cost per beat per squared octave away from the usual tempo
@@ -250,7 +252,7 @@ def _steps(times: np.ndarray, settings: Settings) -> _Steps:
     s = settings
     periods = np.linspace(np.log2(s.shortest), np.log2(s.longest), s.steps)
     width = periods[1] - periods[0]
-    lo_all = np.searchsorted(times, times - s.max_skip * s.longest * 1.03)
+    lo_all = np.searchsorted(times, times - s.longest_step * 1.03)
     hi_all = np.searchsorted(times, times - 0.97 * s.shortest, side="right")
     counts = np.arange(1, s.max_skip + 1)
     out = _Steps(periods, [], [], [], [])
@@ -383,7 +385,11 @@ def track(
     melody = single_line(pitches, notes)
     beat_logit, downbeat_logit = evidence(attack_features(times, pitches, notes))
     if melody:
-        settings = replace(settings, beat_bonus=settings.beat_bonus + MELODY_BEAT_BONUS)
+        settings = replace(
+            settings,
+            beat_bonus=settings.beat_bonus + MELODY_BEAT_BONUS,
+            tempo_change=max(settings.tempo_change, MELODY_TEMPO_CHANGE),
+        )
     steps = _steps(times, settings)
     found = [follow(times, beat_logit, downbeat_logit, per_bar, settings, steps) for per_bar in bar_lengths]
     return sorted(found, key=lambda t: t.score, reverse=True)

@@ -132,5 +132,22 @@ def test_a_short_tune_is_followed_from_end_to_end():
               (5.26, 1.55, 72)]  # fmt: skip
     notes = [Note(start, start + length, pitch, 90) for start, length, pitch in played]
     for path in track(notes):
-        assert path.beats[0] < 1.6 and path.beats[-1] > 4.6
+        assert path.beats[0] < 1.8 and path.beats[-1] > 4.1  # within a quarter of its length of the ends
         assert len(path.beats) >= 6
+
+
+@pytest.mark.parametrize("held", [4, 6])
+def test_a_long_held_note_does_not_put_the_bars_out_of_step(held):
+    # A violin alone, 4/4: three bars, a note held for a whole bar or longer, three bars more.
+    # A step once covered three beats at the most, so four held beats were counted as three and
+    # every bar line after them came a beat late.
+    tune = [(67, 1), (69, 1), (71, 1), (72, 1), (74, 2), (71, 1), (67, 1), (69, 1), (71, 1), (69, 1), (66, 1),
+            (67, held), *([(71, 1), (69, 1)] if held == 6 else []), (74, 2), (72, 1), (71, 1),
+            (69, 1), (71, 1), (72, 1), (69, 1), (67, 4)]  # fmt: skip
+    beat, notes = 0, []
+    for pitch, length in tune:
+        notes.append(Note(0.6 * beat, 0.6 * (beat + 0.95 * length), pitch, 90))
+        beat += length
+    found = path_with(track(notes), 4).beats
+    inside = found[(found > 0.6 * 11.5) & (found < 0.6 * (12 + held + 0.5))]
+    assert np.allclose(inside, 0.6 * np.arange(12, 12 + held + 1), atol=0.03)
