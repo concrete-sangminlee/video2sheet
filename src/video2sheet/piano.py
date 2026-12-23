@@ -44,13 +44,15 @@ def transcribe_piano(path: Path, start: float | None = None, end: float | None =
         raise RuntimeError(INSTALL_HINT)
     import librosa
     import numpy as np
+    import soundfile
     import torch
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = _model()
         duration = None if end is None else end - (start or 0.0)
-        audio, _ = librosa.load(str(path), sr=model.fs, mono=False, offset=start or 0.0, duration=duration)
+        with soundfile.SoundFile(str(path)) as file:  # see transcribe.py
+            audio, _ = librosa.load(file, sr=model.fs, mono=False, offset=start or 0.0, duration=duration)
         audio = np.atleast_2d(audio).T.astype(np.float32)  # (samples, channels)
         with torch.no_grad():
             events = model.transcribe(torch.from_numpy(np.ascontiguousarray(audio)), discardSecondHalf=False)

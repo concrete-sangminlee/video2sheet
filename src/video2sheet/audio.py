@@ -266,17 +266,17 @@ def decoded(path: Path, directory: Path) -> Path | None:
 def local_audio(source: str, directory: Path) -> tuple[Path, VideoInfo]:
     """Check a local audio or video file and describe it like a video. Sound that cannot be read
     as it is, is decoded into `directory`."""
-    import librosa
+    import soundfile
 
     path = Path(source).expanduser()
     if not path.is_file():
         raise AudioError(f"There is no file at {path}. Give a video link (https://...) or the path of an audio file.")
     readable = path
     try:
-        duration = float(librosa.get_duration(path=str(path)))
+        duration = float(soundfile.info(str(path)).duration)
     except Exception:
         readable = decoded(path, directory)
-        duration = float(librosa.get_duration(path=str(readable))) if readable else 0.0
+        duration = float(soundfile.info(str(readable)).duration) if readable else 0.0
     if not duration:
         raise AudioError(f"{path.name} could not be read as audio. Use a WAV, MP3, FLAC, OGG, M4A or MP4 file.")
     title = re.sub(r"[_\-]+", " ", path.stem).strip().title() or "Untitled"
