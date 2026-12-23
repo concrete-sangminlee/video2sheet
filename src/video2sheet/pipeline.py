@@ -64,7 +64,7 @@ def analyze(notes: list[Note], time_signature: str | None = None, bpm: float | N
     """Rank the possible meters and keys for these notes."""
     wanted = time_signature
     search = time_signature
-    if time_signature and time_signature not in ("2/4", "3/4", "4/4", "6/8", "9/8", "12/8"):
+    if time_signature and time_signature not in ("2/4", "3/4", "4/4", "6/8", "9/8", "12/8", "2/2"):
         if time_signature not in METERS:
             raise ValueError(f"The time signature {time_signature} is not supported. Use one of: {', '.join(METERS)}.")
         per_bar, _, compound = METERS[time_signature]

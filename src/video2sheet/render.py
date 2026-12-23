@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import io
 import re
+import unicodedata
 from importlib import resources
 from pathlib import Path
 
 # A4 at Verovio's unit of a tenth of a millimetre.
 _PAGE_WIDTH, _PAGE_HEIGHT = 2100, 2970
+_TITLE_WIDTH = 18600  # what a title may take of the 19000 units between the margins
 
 
 _HEADER = re.compile(r'<g [^>]*class="pgHead[^"]*">.*?</g>', re.DOTALL)
@@ -27,12 +29,51 @@ def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _width(text: str) -> float:
+    """About how wide a line of text is, in units of its font size."""
+    return sum(1.0 if unicodedata.east_asian_width(c) in "WF" else 0.62 if c.isupper() else 0.5 for c in text)
+
+
+def _cut(text: str, width: float) -> str:
+    """The text, or as much of it as fits with an ellipsis after it."""
+    if _width(text) <= width:
+        return text
+    while text and _width(text) > width - 1:
+        text = text[:-1]
+    return text.rstrip() + "\u2026"
+
+
+def _title_lines(title: str) -> tuple[list[str], int]:
+    """A title in lines that fit across the page, and their size: a video's title is often long,
+    so it is set smaller, then on two lines, and only what still does not fit is cut."""
+    title = " ".join(title.split())
+    size = min(600, int(_TITLE_WIDTH / max(1.0, _width(title))))
+    if size >= 430:
+        return [title], size
+    size = 430
+    words, first = title.split(" "), ""
+    while words and _width(f"{first} {words[0]}".strip()) * size <= _TITLE_WIDTH:
+        first = f"{first} {words.pop(0)}".strip()
+    if not first:  # one long word, as in Japanese or Chinese: break it anywhere
+        while _width(first + title[len(first)]) * size <= _TITLE_WIDTH:
+            first += title[len(first)]
+        words = [title[len(first):]]
+    return [first, _cut(" ".join(words), _TITLE_WIDTH / size)], size
+
+
 def _header(title: str, subtitle: str) -> str:
     """Title centred, subtitle under it on the right, in Verovio's page coordinates."""
-    lines = [f'<text x="9500" y="430" text-anchor="middle" font-size="600px">{_escape(title)}</text>']
+    titles, size = _title_lines(title)
+    subtitle = _cut(subtitle, _TITLE_WIDTH / 290)
+    first = 430
+    lines = [
+        f'<text x="9500" y="{first + 480 * row}" text-anchor="middle" font-size="{size}px">{_escape(line)}</text>'
+        for row, line in enumerate(titles)
+    ]
     if subtitle.strip():
         lines.append(
-            '<text x="19000" y="900" text-anchor="end" font-size="290px" font-style="italic">'
+            f'<text x="19000" y="{first + 480 * len(titles) - 10}" text-anchor="end" '
+            'font-size="290px" font-style="italic">'
             f"{_escape(subtitle)}</text>"
         )
     return '<g class="pgHead">' + "".join(lines) + "</g>"
@@ -58,6 +99,7 @@ def render_svg(musicxml: str | Path, title: str = "", subtitle: str = "", scale:
             "pageMarginRight": 100,
             "footer": "none",
             "header": "auto",
+            "bottomMarginHeader": 9.0 if len(_title_lines(title)[0]) > 1 else 5.0,  # room for _header's lines
             "breaks": "auto",
             "mnumInterval": 1,  # number every bar, so a bar can be referred to
             "svgViewBox": True,

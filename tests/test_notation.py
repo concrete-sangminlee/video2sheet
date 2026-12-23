@@ -124,6 +124,8 @@ def test_bars_are_full():
             if segments is None:
                 continue  # the second voice is silent in this bar
             expected = score.pickup if (index == 0 and score.pickup) else bar_length
+            if index == len(voice) - 1 and score.pickup:
+                expected = bar_length - score.pickup  # the last bar and the pickup make one bar
             assert sum(s.end - s.start for s in segments) == expected
             assert all(a.end == b.start for a, b in itertools.pairwise(segments))
 
@@ -461,3 +463,116 @@ def test_bar_times_say_which_bar_is_heard(name):
         for _ in segment.pitches
     )
     assert heard == written
+
+
+def played(places: list[float], pitches: list[int], lengths: list[float] | None = None) -> list[Note]:
+    """Notes at these places (quarter notes), at 120 a minute from 1.0 s."""
+    if lengths is None:
+        lengths = [*np.diff(places), 1.0]
+    return [Note(1 + p / 2, 1 + (p + length * 0.95) / 2, pitch, 90)
+            for p, pitch, length in zip(places, pitches, lengths, strict=True)]
+
+
+def violin_line(notes: list[Note], time_signature: str = "4/4", bpm: float = 120):
+    staves, stats = notation.arrange(
+        notes, constant_meter(notes, bpm, time_signature, 1.0), ScoreOptions(arrangement="violin")
+    )
+    return [(e.start - staves[0][0].start, e.pitches[0]) for e in staves[0]], stats
+
+
+def test_a_violin_note_that_enters_late_is_written_on_its_beat_and_a_syncopation_is_not():
+    late = played([0, 1, 2.2, 3, 4, 5, 6, 7], [67, 69, 71, 72, 74, 72, 71, 69])  # the third after a breath
+    assert [float(start) for start, _ in violin_line(late)[0]] == [0, 1, 2, 3, 4, 5, 6, 7]
+    song = [0, 0.75, 1.75, 2.75, 3.5, 4.75, 6, 7]  # struck squarely a sixteenth before the beats
+    assert [float(start) for start, _ in violin_line(played(song, [67, 69, 71, 72, 74, 72, 71, 69]))[0]] == song
+
+
+def test_a_violin_alone_keeps_its_notes_below_g3():
+    """A recording that sounds low, or a viola's: no other part plays, so the low notes are the tune's."""
+    line = [57, 54, 52, 54, 57, 54, 57, 62] * 2
+    found, stats = violin_line(played(list(range(16)), line))
+    assert len(found) == 16
+    assert stats["octave_shift"] or stats["low_notes_raised"]
+
+
+def test_three_eighths_in_a_quarter_are_a_triplet_in_cut_time():
+    places = [0, 1, 1 + 1 / 3, 1 + 2 / 3, 2, 3, 4, 5, 6, 7]
+    notes = played(places, [67, 69, 71, 72, 74, 72, 71, 69, 67, 66])
+    score = build_score(notes, constant_meter(notes, 60, "2/2", 1.0), parse_key("G major"),
+                        ScoreOptions(arrangement="violin"))
+    assert score.stats["triplet_beats"] == 1
+    segments = [s for bar in score.bars[0] for s in bar if s.pitches]
+    assert len(segments) == len(places)
+    assert [s.end - s.start for s in segments][:5] == [1, F(1, 3), F(1, 3), F(1, 3), 1]
+
+
+def test_two_uneven_notes_are_a_triplet_only_in_a_swing():
+    def triplets(places):
+        notes = played(places, [67 + i % 5 for i in range(len(places))])
+        score = build_score(notes, constant_meter(notes, 120, "4/4", 1.0), parse_key("C major"),
+                            ScoreOptions(arrangement="violin"))
+        return score.stats["triplet_beats"]
+
+    straight = [p / 2 for p in range(32)]
+    straight[9] += 0.16  # one off-beat eighth played late
+    assert triplets(straight) == 0
+    assert triplets([beat + part for beat in range(16) for part in (0, 2 / 3)]) >= 15
+
+
+def test_the_last_bar_and_the_pickup_make_one_bar():
+    notes = played([2, 3, 4, 5, 6, 7, 8, 9], [62, 67, 71, 67, 71, 69, 66, 67], [1, 1, 1, 1, 1, 1, 1, 2.9])
+    score = build_score(notes, constant_meter(notes, 120, "3/4", 1.0), parse_key("G major"),
+                        ScoreOptions(arrangement="violin"))
+    assert score.pickup == 1
+    last = score.bars[0][-1]
+    assert [s.end - s.start for s in last] == [2]
+
+
+def test_a_raised_note_is_spelled_as_one():
+    def names(key: str, pitches: list[int]) -> list[str]:
+        notes = played(list(range(len(pitches))), pitches)
+        score = build_score(notes, constant_meter(notes, 120, "4/4", 1.0), parse_key(key), ScoreOptions())
+        return [n.name for n in score.stream.recurse().notes if n.isNote]
+
+    assert names("C major", [74, 75, 76, 72]) == ["D", "D#", "E", "C"]
+    assert names("C major", [74, 75, 75, 76]) == ["D", "D#", "D#", "E"]  # a repeated note keeps its name
+    assert names("C major", [76, 75, 74, 72]) == ["E", "E-", "D", "C"]  # falling, it is the lowered one
+
+
+def test_accidentals_are_printed_where_a_player_needs_them(tmp_path):
+    """Read the signs back as a player would: the key signature, then the signs since the bar line."""
+    import xml.etree.ElementTree as ET
+
+    rng = np.random.default_rng(4)
+    pitches = [int(p) for p in 72 + np.cumsum(rng.integers(-2, 3, 64)) % 12]
+    notes = played([i / 2 for i in range(64)], pitches)
+    key = parse_key("D major")
+    score = build_score(notes, constant_meter(notes, 120, "4/4", 1.0), key, ScoreOptions(arrangement="violin"))
+    root = ET.parse(score.write_musicxml(tmp_path / "s.musicxml")).getroot()
+    signs = {"sharp": 1, "flat": -1, "natural": 0}
+    for measure in root.iter("measure"):
+        line = {}
+        for element in measure.iter("note"):
+            pitch = element.find("pitch")
+            if pitch is None:
+                continue
+            place = pitch.findtext("step") + pitch.findtext("octave")
+            before = line.get(place, 1 if place[0] in "FC" else 0)
+            sign = element.findtext("accidental")
+            now = signs[sign] if sign else before
+            assert now == int(pitch.findtext("alter") or 0) or element.find("tie") is not None
+            assert sign is None or place not in line or now != before  # never twice for nothing
+            line[place] = now
+    assert root.findall(".//barline/bar-style")[-1].text == "light-heavy"
+
+
+def test_the_midi_file_has_the_scores_meter_and_key(tmp_path):
+    import pretty_midi
+
+    piece = BY_NAME["amazing_grace"]
+    notes = piece.perform()
+    score = build_score(notes, true_meter(piece, notes), parse_key("G major"))
+    midi = pretty_midi.PrettyMIDI(str(score.write_midi(tmp_path / "score.mid")))
+    signatures = [(t.numerator, t.denominator, round(t.time, 2)) for t in midi.time_signature_changes]
+    assert signatures == [(1, 4, 0.0), (3, 4, round(60 / score.quarter_bpm, 2))]
+    assert [k.key_number for k in midi.key_signature_changes] == [7]

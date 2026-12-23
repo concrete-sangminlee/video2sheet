@@ -398,3 +398,67 @@ def test_a_violin_note_bowed_again_on_the_same_pitch_is_a_new_note(monkeypatch):
     (note,) = module.transcribe_general(Path("violin.wav"), options_for("violin"), start=5.0)
     assert note.pitch == 69 and len(note.changes) == 1 and abs(note.changes[0] - 6.0) < 0.05
     assert note.start < note.changes[0] < note.end
+
+
+def test_the_last_notes_ringing_is_not_written_as_notes():
+    """The strings and the room ring on after the last bow stroke, and other pitches are heard in
+    it. A soft last note that is really played is kept."""
+    import numpy as np
+
+    from video2sheet.notes import Note
+    from video2sheet.transcribe import SAMPLE_RATE, _without_ringing
+
+    t = np.arange(5 * SAMPLE_RATE) / SAMPLE_RATE
+    level = np.where(t < 2.5, 0.3, 0.3 * 10 ** (-(t - 2.5) * 25 / 20))
+    audio = (level * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+    notes = [Note(0.5, 1.5, 71, 90), Note(1.5, 4.0, 69, 90, changes=(3.7,)), Note(3.6, 4.1, 71, 40)]
+    kept = _without_ringing(notes, audio, 0.0, 18.0)
+    assert [(n.start, n.changes) for n in kept] == [(0.5, ()), (1.5, ())]
+
+    struck = audio + np.where(t > 3.6, 0.05 * np.sin(2 * np.pi * 494 * t), 0).astype(np.float32)
+    assert len(_without_ringing(notes, struck, 0.0, 18.0)) == 3
+    assert _without_ringing([], np.zeros(5 * SAMPLE_RATE, dtype=np.float32), 0.0, 18.0) == []
+
+
+def test_a_recording_tuned_low_is_heard_in_tune(recording, tmp_path):
+    """An old recording or a flat piano: 40 cents below A = 440, the notes are the same ones at
+    the same times."""
+    import librosa
+    import soundfile as sf
+
+    from video2sheet.transcribe import tuning
+
+    samples, rate = librosa.load(recording, sr=None)
+    slower = 2 ** (-0.4 / 12)
+    low = tmp_path / "low.wav"
+    sf.write(low, librosa.resample(samples, orig_sr=rate * slower, target_sr=rate), rate)
+    assert tuning(librosa.load(low, sr=22050)[0]) == pytest.approx(-0.4, abs=0.08)
+    truth, notes = synth.twinkle(bpm=100), transcribe_general(low)
+    found = sum(any(n.pitch == t.pitch and abs(n.start - t.start / slower) < 0.07 for n in notes) for t in truth)
+    assert found / len(truth) > 0.85
+
+
+def test_a_quick_violin_note_that_is_clearly_attacked_is_kept():
+    import numpy as np
+
+    from video2sheet.transcribe import MIDI_OFFSET, N_PITCHES, decode_notes, options_for
+
+    frames = np.full((100, N_PITCHES), 0.02)
+    onsets = np.full((100, N_PITCHES), 0.05)
+    for i, pitch in enumerate((69, 71, 73, 74)):  # sixteenths at 160 a minute: eight frames each
+        frames[20 + 8 * i : 28 + 8 * i, pitch - MIDI_OFFSET] = 0.8
+        onsets[20 + 8 * i, pitch - MIDI_OFFSET] = 0.9
+    assert len(decode_notes(frames, onsets, options_for("violin"))) == 4
+
+
+@pytest.mark.parametrize("title", [
+    "Vivaldi: Violin Concerto in A minor, Op. 3 No. 6, RV 356 - I. Allegro (Suzuki Violin Book 4) - Full Performance",
+    "비발디 바이올린 협주곡 가단조 작품번호 삼의 육 제일악장 알레그로 스즈키 바이올린 교본 사권 전체 연주",
+    "Twinkle",
+])
+def test_a_long_title_stays_on_the_page(title):
+    lines, size = render._title_lines(title)
+    assert " ".join(lines) == title
+    assert len(lines) == (1 if title == "Twinkle" else 2) and size >= 430
+    assert all(render._width(line) * size <= 19000 for line in lines)
+    assert render._title_lines("word " * 200)[0][1].endswith("…")

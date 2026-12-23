@@ -8,7 +8,7 @@ beat. This module does that and builds a music21 score ready for export.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
 from itertools import pairwise
@@ -16,12 +16,14 @@ from pathlib import Path
 
 import numpy as np
 
-from .harmony import Key
+from .harmony import _LETTERS, _STEP, Key
 from .notes import Note
+from .pulse import single_line
 from .rhythm import METERS, Meter
 
 _SLOTS_PER_QUARTER = {"8th": 2, "16th": 4, "32nd": 8}
 _NOTE_VALUES = [Fraction(4), Fraction(2), Fraction(1), Fraction(1, 2), Fraction(1, 4), Fraction(1, 8)]
+_SCALE = "CDEFGAB"
 _FINEST = Fraction(1, 8)  # a 32nd note, in quarter notes
 _HALFWAY_ROUNDS = 25  # rounds of fitting how often attacks sit halfway between two grid points, and how they waver
 _HALFWAY_FLOOR = 0.02  # least spread of an attack about its grid point, as a share of the coarser grid's step
@@ -116,6 +118,20 @@ class WrittenScore:
             hand.notes.extend(pretty_midi.Note(velocity=80, pitch=pitch, start=start, end=end)
                               for start, end, pitch in notes)
             midi.instruments.append(hand)
+        # The file starts with the first note: where that is inside a bar, its first bar is what is left.
+        times = self.bar_times()
+        count, unit = map(int, self.meter.time_signature.split("/"))
+        if len(times) > 1:
+            opening = Fraction(times[1] * self.quarter_bpm / 60).limit_denominator(16)
+            if 0 < opening < Fraction(4 * count, unit) and (16 % opening.denominator == 0):
+                below = max(4, 4 * opening.denominator)
+                midi.time_signature_changes.append(pretty_midi.TimeSignature(int(opening * below / 4), below, 0.0))
+            else:
+                times = []
+        start = times[1] if len(times) > 1 else 0.0
+        midi.time_signature_changes.append(pretty_midi.TimeSignature(count, unit, start))
+        minor = 12 if self.key.mode == "minor" else 0
+        midi.key_signature_changes.append(pretty_midi.KeySignature(self.key.tonic + minor, 0.0))
         midi.write(str(path))
         return path
 
@@ -262,33 +278,40 @@ def split_span(
     return best
 
 
+def _triplet_groups(boundaries: set[Fraction], beat: Fraction) -> list[tuple[Fraction, Fraction]]:
+    """Where in a bar triplets are written, in order: over a beat, or over half of one where the
+    beat is a half note (three eighths in the time of a quarter)."""
+    groups = set()
+    for p in boundaries:
+        if (p / beat).denominator % 3:
+            continue
+        first, length = p // beat * beat, beat
+        if beat == 2 and (first + 1 in boundaries or (p / beat).denominator == 6):
+            first, length = Fraction(p // 1), Fraction(1)
+        groups.add((first, first + length))
+    return sorted(groups)
+
+
 def _cut_bar(
     spans: list[tuple[Fraction, Fraction, tuple[int, ...], bool, bool]], meter: Meter
 ) -> list[Segment]:
     """Split one bar's spans (start, end, pitches, tied in, tied out) into written segments."""
     beat = meter.beat_quarters
     boundaries = {p for start, end, *_ in spans for p in (start, end)}
-    triplet_beats = {
-        int(p // beat) for p in boundaries if (p / beat * 3).denominator == 1 and (p / beat).denominator == 3
-    }
+    triplets = _triplet_groups(boundaries, beat)
 
     segments: list[Segment] = []
     for start, end, pitches, tied_in, tied_out in spans:
         pieces: list[tuple[Fraction, Fraction]] = []
         cursor = start
         while cursor < end:
-            index = int(cursor // beat)
-            beat_end = (index + 1) * beat
-            if index in triplet_beats:
-                stop = min(end, beat_end)  # inside a triplet every span is one symbol
+            inside = next((stop for first, stop in triplets if first <= cursor < stop), None)
+            if inside is not None:
+                stop = min(end, inside)  # inside a triplet every span is one symbol
                 pieces.append((cursor, stop))
                 cursor = stop
             else:
-                stop = end
-                for other in sorted(triplet_beats):
-                    if other > index and other * beat < end:
-                        stop = other * beat
-                        break
+                stop = min([end, *(first for first, _ in triplets if first > cursor)])
                 pieces.extend(split_span(cursor, stop, not pitches, meter.time_signature))
                 cursor = stop
         for i, (a, b) in enumerate(pieces):
@@ -336,6 +359,9 @@ def _sits_halfway(place: float, share: float, spread: float) -> bool:
     return float(np.log(share / (1 - share))) + (on**2 - half**2) / (2 * spread**2) > 0
 
 
+_SWING_SHARE = 0.18  # of the beats with an attack, in thirds, from which two attacks alone make a triplet
+
+
 def _quantize(
     notes: list[Note], meter: Meter, options: ScoreOptions
 ) -> tuple[list[tuple[Fraction, Fraction, Note]], dict]:
@@ -351,23 +377,37 @@ def _quantize(
     beat_of = np.floor(starts + 0.5 / slots).astype(int)
     offset = starts - beat_of
 
-    triplet_beats: set[int] = set()
-    if options.triplets and not meter.compound:
-        for index in np.unique(beat_of):
-            local = offset[beat_of == index]
-            duple_error = local - np.round(local * slots) / slots
-            triple_slot = np.round(local * 3)
-            triple_error = local - triple_slot / 3
-            duple_rms = float(np.sqrt(np.mean(duple_error**2)))
-            triple_rms = float(np.sqrt(np.mean(triple_error**2)))
-            # Two or more attacks that sit on thirds of the beat and badly on the even grid.
-            if len(np.unique(triple_slot)) >= 2 and duple_rms > 0.035 and triple_rms < 0.6 * duple_rms:
-                triplet_beats.add(int(index))
+    def in_threes(local: np.ndarray, steps: int, fewest: int = 2) -> bool:
+        """Whether attacks (at least `fewest`) sit on thirds of the beat and badly on the even grid."""
+        triple_slot = np.round(local * 3)
+        duple_rms = float(np.sqrt(np.mean((local - np.round(local * steps) / steps) ** 2)))
+        triple_rms = float(np.sqrt(np.mean((local - triple_slot / 3) ** 2)))
+        return len(np.unique(triple_slot)) >= fewest and duple_rms > 0.035 and triple_rms < 0.6 * duple_rms
 
-    even = np.array([i not in triplet_beats for i in beat_of], dtype=bool)
+    triplet_beats: set[int] = set()
+    triplet_halves: set[int] = set()  # where the beat is a half note, its quarters with three eighths struck in one
+    half_of = np.floor(2 * starts + 1 / slots).astype(int)
+    if options.triplets and not meter.compound:
+        threes = {int(i) for i in np.unique(beat_of) if in_threes(offset[beat_of == i], slots)}
+        # Two attacks may only be uneven: they are a triplet near one struck in full, or where the
+        # piece has many (a swing).
+        full = {i for i in threes if len(np.unique(np.round(offset[beat_of == i] * 3))) >= 3}
+        many = len(threes) >= _SWING_SHARE * len(np.unique(beat_of))
+        triplet_beats = threes if many else {i for i in threes if full & set(range(i - 4, i + 5))}
+        if beat == 2:
+            triplet_halves = {
+                int(i) for i in np.unique(half_of)
+                if i // 2 not in triplet_beats and in_threes(2 * starts[half_of == i] - i, slots // 2, 3)
+            }
+
+    even = np.array(
+        [i not in triplet_beats and h not in triplet_halves for i, h in zip(beat_of, half_of, strict=True)], dtype=bool
+    )
     halfway = _halfway_odds(offset[even] * (slots // 2)) if slots % 2 == 0 else None
 
-    def snap(position: float, index: int) -> Fraction:
+    def snap(position: float, index: int, half: int) -> Fraction:
+        if half in triplet_halves:
+            return Fraction(half, 2) + Fraction(int(round((2 * position - half) * 3)), 6)
         divisions = 3 if index in triplet_beats else slots
         step = int(round((position - index) * divisions))
         if halfway is not None and divisions == slots and step % 2:
@@ -379,18 +419,18 @@ def _quantize(
     quantized = []
     errors = []
     periods = np.diff(meter.beats)
-    for note, start, end, index in zip(notes, starts, ends, beat_of, strict=True):
-        q_start = snap(float(start), int(index))
+    for note, start, end, index, half in zip(notes, starts, ends, beat_of, half_of, strict=True):
+        q_start = snap(float(start), int(index), int(half))
         end_index = int(np.floor(end + 1e-9))
-        q_end = snap(float(end), end_index)
-        smallest = Fraction(1, 3 if int(index) in triplet_beats else slots)
+        q_end = snap(float(end), end_index, int(np.floor(2 * end + 1e-9)))
+        smallest = Fraction(1, 3 if int(index) in triplet_beats else 6 if int(half) in triplet_halves else slots)
         if q_end <= q_start:
             q_end = q_start + smallest
         period = float(periods[int(np.clip(index, 0, len(periods) - 1))])
         errors.append(abs(float(start) - float(q_start)) * period)
         quantized.append((q_start * beat, q_end * beat, note))
     stats = {
-        "triplet_beats": len(triplet_beats),
+        "triplet_beats": len(triplet_beats) + len(triplet_halves),
         "mean_timing_shift_ms": round(1000 * float(np.mean(errors)), 1) if errors else 0.0,
         "notes_moved_over_40ms": int(np.sum(np.array(errors) > 0.04)) if errors else 0,
     }
@@ -436,6 +476,7 @@ _EARLY_SECONDS = 0.15  # how far ahead of a violin's soft attack the accompanime
 _JOIN_OVERLAP = 0.05  # seconds a note must sound under each of two joined line notes to be taken as under the join
 _JOIN_GAP = 0.1  # seconds two line notes may lie apart and still be joined (a bow change, a legato move)
 _JOIN_BELOW = 3  # semitones (a minor third) a note under a join lies below both line notes
+_LATE_SLOTS = 0.85  # sixteenths from a beat within which a note standing alone is taken to be on it
 _CHANGE_ON_BEAT = 0.1  # beats from a beat within which a faint bow change (Note.changes) starts a new note
 
 
@@ -638,8 +679,10 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
         source = right or left
         if options.arrangement == "violin":
             # The violin reaches down to G3, below where the hands are usually split.
+            # Alone, a line has no other part under it: its low notes are its own.
+            alone = single_line([[n.pitch for _, n in members] for _, members in ordered], notes)
             reach = [
-                (start, [m for m in members if m[1].pitch >= min(threshold, VIOLIN_RANGE[0])])
+                (start, [m for m in members if alone or m[1].pitch >= min(threshold, VIOLIN_RANGE[0])])
                 for (start, members), threshold in zip(ordered, thresholds, strict=True)
             ]
             source = [(start, members) for start, members in reach if members] or source
@@ -649,6 +692,7 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
         else:
             top = [(start, [max(members, key=lambda m: m[1].pitch)]) for start, members in source]
         if options.arrangement == "violin":
+            top = _on_plain_places(top, meter, options)
             top, shift, raised = _into_violin_range(top)
             stats.update({"octave_shift": shift, "low_notes_raised": raised})
         staves = [_staff_events(top, 1, True, meter)]
@@ -823,6 +867,39 @@ def _without_notes_under_joins(
     return kept
 
 
+def _on_plain_places(
+    line: list[tuple[Fraction, list]], meter: Meter, options: ScoreOptions
+) -> list[tuple[Fraction, list]]:
+    """Move an attack that stands alone a sixteenth before or after a beat onto the beat. Written
+    sixteenths come next to one another or complete a dotted note, so another attack is a
+    sixteenth away; an attack with none on either side is a note that entered a little late
+    (after a breath, or a soft bow in a room), and would be written with a sixteenth rest or tie
+    before a dotted note. Of 355,781 attacks in 6,390 folk tunes, 45 are written there."""
+    slots = _SLOTS_PER_QUARTER[options.finest] * meter.beat_quarters
+    if slots.denominator != 1 or slots % 2:
+        return line
+    step = meter.beat_quarters / slots
+    starts = [start for start, _ in line]
+    out = []
+    for index, (start, members) in enumerate(line):
+        place = start / step
+        before = out[-1][0] if out else None
+        after = starts[index + 1] if index + 1 < len(line) else None
+        alone = (before is None or start - before > step) and (after is None or after - start > step)
+        if place.denominator == 1 and place % 2 and alone:
+            end, note = members[0]
+            beats = [p for p in (start - step, start + step) if p % meter.beat_quarters == 0]
+            if beats:
+                played = float(meter.position(note.start)) * float(meter.beat_quarters)
+                near = min(beats, key=lambda p: abs(float(p) - played))
+                # One played squarely on the sixteenth is meant there: a syncopation, as in a song.
+                if abs(float(near) - played) <= _LATE_SLOTS * float(step):
+                    start = near
+                    members = [(max(end, start + step), note)]
+        out.append((start, members))
+    return out
+
+
 def _into_violin_range(line: list[tuple[Fraction, list]]) -> tuple[list[tuple[Fraction, list]], int, int]:
     """Move a single line into the violin's range.
 
@@ -854,6 +931,82 @@ def _into_violin_range(line: list[tuple[Fraction, list]]) -> tuple[list[tuple[Fr
     return moved, shift, raised
 
 
+def _plain_ending(events: list[Event], origin: Fraction, meter: Meter, final: Fraction | None) -> list[Event]:
+    """End a staff's last note at its first written symbol where it would be tied to a shorter
+    one inside the bar: how long it rang is no part of the rhythm."""
+    if not events or events[-1].voice or (len(events) > 1 and events[-2].voice):
+        return events
+    last = events[-1]
+    bar = meter.beats_per_bar * meter.beat_quarters
+    line = origin + ((last.start - origin) // bar) * bar
+    start, end = last.start - line, last.end - line
+    if end >= bar or last.end == final or (start * 8).denominator != 1:
+        return events
+    pieces = split_span(start, end, False, meter.time_signature)
+    if len(pieces) < 2 or pieces[0][1] - pieces[0][0] <= end - pieces[0][1]:
+        return events
+    return [*events[:-1], replace(last, end=line + pieces[0][1])]
+
+
+def _spellings(segments: list[Segment], key: Key) -> list[tuple[str, int, int] | None]:
+    """How to spell the single notes the key alone would spell wrong: a note outside the scale that
+    rises a semitone is the raised note below (D, D sharp, E), not the lowered one it rises to."""
+    found: list[tuple[str, int, int] | None] = [None] * len(segments)
+    following: tuple[int, ...] = ()
+    spelling: tuple[str, int, int] | None = None
+    for index in range(len(segments) - 1, -1, -1):
+        segment = segments[index]
+        if not segment.tie_to_next:
+            if segment.pitches != following:  # a repeated note keeps its name
+                spelling = None
+            if len(segment.pitches) == 1 and following == (segment.pitches[0] + 1,):
+                pitch = segment.pitches[0]
+                if not key.in_scale(pitch) and key.in_scale(pitch + 1):
+                    letter, _, octave = key.spell(pitch + 1)
+                    below = _SCALE[_SCALE.index(letter) - 1]
+                    octave -= letter == "C"
+                    alter = pitch - (12 * (octave + 1) + _STEP[below])
+                    spelling = (below, alter, octave) if abs(alter) <= 1 else None
+        found[index] = spelling
+        if not segment.tie_from_previous:
+            following = segment.pitches
+    return found
+
+
+def _show_accidentals(part, key: Key) -> None:
+    """Print an accidental where the reader needs one: where a note differs from the key or from
+    the last note on its line in the bar, and once more, as a reminder, in the bar after one that
+    changed it. (music21 would repeat it on every return to the note within the bar.)"""
+    from music21 import pitch as m21pitch
+
+    in_key = {}
+    for place in range(-1, 6):
+        letter = _LETTERS[place + 1]
+        in_key[letter] = 1 if key.fifths > place + 1 else (-1 if key.fifths < place - 5 else 0)
+    changed_before: dict[tuple[str, int], int] = {}
+    for measure in part.getElementsByClass("Measure"):
+        now: dict[tuple[str, int], int] = {}
+        for element in sorted(measure.recurse().notes, key=lambda e: e.getOffsetInHierarchy(measure)):
+            tied_in = element.tie is not None and element.tie.type in ("stop", "continue")
+            for p in element.pitches:
+                line = (p.step, p.octave)
+                alter = int(p.alter)
+                usual = in_key[p.step]
+                show = alter != now.get(line, usual) or (
+                    line not in now and changed_before.get(line, usual) != usual
+                )
+                if tied_in:
+                    show = False
+                else:
+                    now[line] = alter
+                if p.accidental is None:
+                    if not show:
+                        continue
+                    p.accidental = m21pitch.Accidental(alter)
+                p.accidental.displayStatus = show
+        changed_before = {line: alter for line, alter in now.items() if alter != in_key[line[0]]}
+
+
 def _clef_for(events: list[Event], default_treble: bool) -> str:
     pitches = [p for e in events for p in e.pitches]
     if not pitches:
@@ -867,6 +1020,7 @@ def _clef_for(events: list[Event], default_treble: bool) -> str:
 def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions | None = None) -> WrittenScore:
     """Write the notes out as sheet music under the given meter and key."""
     options = options if options is not None else ScoreOptions()
+    from music21 import bar as barline
     from music21 import chord, clef, duration, expressions, layout, metadata, note, pitch, stream, tempo, tie
     from music21 import key as m21key
     from music21 import meter as m21meter
@@ -882,10 +1036,19 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
     # How long the last notes ring says more about the room and the pedal than about the
     # music, so nothing is written past the end of the bar in which the last note is struck.
     final = origin + ((max(e.start for events in staves for e in events) - origin) // bar + 1) * bar
+    rung = [e.end for events in staves for e in events]
     staves = [[Event(e.start, min(e.end, final), e.pitches, e.voice) for e in events] for events in staves]
     first = min(e.start for events in staves for e in events) - origin
     use_pickup = options.pickup if options.pickup is not None else (first >= bar / 2)
     pickup = bar - first if (use_pickup and first > 0) else Fraction(0)
+    rang = max(rung)
+    struck = max(e.start for events in staves for e in events)
+    if pickup and struck < final - pickup and rang <= final + meter.beat_quarters:
+        final -= pickup  # the last bar and the pickup make one whole bar between them
+        staves = [[Event(e.start, min(e.end, final), e.pitches, e.voice) for e in events] for events in staves]
+    else:
+        final = None
+    staves = [_plain_ending(events, origin, meter, final) for events in staves]
     last = max(e.end for events in staves for e in events) - origin
     count = max(1, int(-(-last // bar)))
     bars = [_bars([e for e in events if e.voice == 0], origin, pickup, count, meter) for events in staves]
@@ -894,9 +1057,14 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
         lower = [e for e in events if e.voice == 1]
         laid = _bars(lower, origin, pickup, count, meter) if lower else [[] for _ in range(count)]
         second.append([segments if any(s.pitches for s in segments) else None for segments in laid])
+    if final is not None and count > 1:
+        short = final - origin - (count - 1) * bar
+        for staff in bars + second:
+            if staff[-1] is not None:
+                staff[-1] = [s if s.end <= short else replace(s, end=short) for s in staff[-1] if s.start < short]
 
-    def make_pitch(midi_pitch: int):
-        letter, alter, octave = key.spell(midi_pitch)
+    def make_pitch(midi_pitch: int, spelling: tuple[str, int, int] | None = None):
+        letter, alter, octave = spelling or key.spell(midi_pitch)
         return pitch.Pitch(f"{letter}{'#' * alter}{'-' * -alter}{octave}")
 
     score = stream.Score()
@@ -911,6 +1079,7 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
         fermatas += len(held)
         part = stream.PartStaff() if len(bars) > 1 else stream.Part()
         part.partName = "Piano" if len(bars) > 1 else ("Violin" if options.arrangement == "violin" else "Melody")
+        spelled = iter(_spellings([s for segments in staff_bars for s in segments], key))
         for index, segments in enumerate(staff_bars):
             measure = stream.Measure(number=index if pickup else index + 1)
             if index == 0:
@@ -936,10 +1105,11 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
                 layers = [(segments, stream.Voice(id="1"), "up"), (lower, stream.Voice(id="2"), "down")]
             for voice_segments, container, stem in layers:
                 for place, segment in enumerate(voice_segments):
+                    spelling = next(spelled) if voice_segments is segments else None
                     if not segment.pitches:
                         element = note.Rest()
                     elif len(segment.pitches) == 1:
-                        element = note.Note(make_pitch(segment.pitches[0]))
+                        element = note.Note(make_pitch(segment.pitches[0], spelling))
                     else:
                         element = chord.Chord([make_pitch(p) for p in segment.pitches])
                     element.duration = duration.Duration(segment.end - segment.start)
@@ -961,6 +1131,8 @@ def build_score(notes: list[Note], meter: Meter, key: Key, options: ScoreOptions
                 if container is not measure:
                     measure.insert(0, container)
             part.append(measure)
+        part.getElementsByClass(stream.Measure).last().rightBarline = barline.Barline("final")
+        _show_accidentals(part, key)
         parts.append(part)
         score.insert(0, part)
     if len(parts) > 1:

@@ -10,7 +10,7 @@
 FROM python:3.12-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg fonts-liberation fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
 # PyTorch first, from the CPU-only index (the default wheel brings GPU libraries, ~3 GB).
