@@ -10,7 +10,7 @@ wheels for current Python releases.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -46,6 +46,21 @@ REBOW_WEIGHTS = (2.0, 1.0, 1.0, 5.0)
 # frames, and at least TranscribeOptions.rebow_score.
 REBOW_LEVEL = 90
 REBOW_ABOVE = 16.0
+# Quick notes: this many attacks in a row, each this long (seconds) after the one before, as
+# sixteenths are from a quarter note of 107 to one of 214 a minute.
+RUN_NOTES = 4
+RUN_GAP = (0.07, 0.14)
+# After the last bow stroke only the room and the strings ring on, and as they fade the note model
+# hears other pitches in them. A note at the end is one of these where the sound is this far (dB)
+# below the loudest of the last RING_BEFORE seconds (not of the whole recording: a piece may
+# close softly), does not rise by RING_RISE at its start as an attack makes it
+# do, and an earlier note sounds on through its start.
+RING_RISE = 5.0
+RING_OVERLAP = 0.1  # seconds
+RING_BEFORE = 2.0  # seconds
+# The note model knows only the pitches of A = 440. A recording this far (semitones) from them is
+# played faster or slower until its notes lie on them. Nearer, it hears the notes as they are.
+RETUNE_FROM = 0.2
 
 
 @dataclass(frozen=True)
@@ -60,7 +75,9 @@ class TranscribeOptions:
     attack_floor: float | None = None  # a note found without an attack starts at a fainter one just before
     rebow_db: float | None = None  # the top note is played anew where all its harmonics dip this far (dB)
     rebow_score: float | None = None  # a fainter bow change, kept on the note (Note.changes), scores this
+    ring_db: float | None = None  # leave out notes at the end this far (dB) below what came before (ringing)
     min_note_ms: float = 110.0
+    min_run_ms: float | None = None  # the shortest note in a run of quick ones (None: min_note_ms, as elsewhere)
     min_pitch: int = 21
     max_pitch: int = 108
 
@@ -77,7 +94,10 @@ def options_for(part: str) -> TranscribeOptions:
     fainter dip may be a bow change or only the room: it is kept on the note, and the score
     plays the note anew there only if it falls on a beat."""
     if part == "violin":
-        return TranscribeOptions(held=0.45, reattack_among=0.8, attack_floor=0.2, rebow_db=7.0, rebow_score=22.0)
+        return TranscribeOptions(
+            held=0.45, reattack_among=0.8, attack_floor=0.2, rebow_db=7.0, rebow_score=22.0,
+            ring_db=18.0, min_run_ms=70.0,
+        )
     return TranscribeOptions()
 
 
@@ -96,6 +116,15 @@ def load_audio(path: Path, start: float | None = None, end: float | None = None)
     duration = None if end is None else end - (start or 0.0)
     audio, _ = librosa.load(str(path), sr=SAMPLE_RATE, mono=True, offset=start or 0.0, duration=duration)
     return audio.astype(np.float32)
+
+
+def tuning(audio: np.ndarray) -> float:
+    """How far (in semitones, -0.5 to 0.5) the recording sounds from A = 440."""
+    import librosa
+
+    if not np.any(audio):
+        return 0.0
+    return float(librosa.estimate_tuning(y=audio, sr=SAMPLE_RATE, n_fft=8192, resolution=0.02))
 
 
 def run_model(audio: np.ndarray, batch_size: int = 16) -> tuple[np.ndarray, np.ndarray]:
@@ -310,6 +339,8 @@ def decode_notes(
     if n_frames < 3:
         return []
     min_len = int(round(options.min_note_ms / 1000 * (SAMPLE_RATE / FFT_HOP)))
+    run_ms = options.min_note_ms if options.min_run_ms is None else options.min_run_ms
+    min_in_run = int(round(run_ms / 1000 * (SAMPLE_RATE / FFT_HOP)))
     thresh = options.frame_threshold
 
     frames = frames.copy()
@@ -363,7 +394,7 @@ def decode_notes(
             below = below + 1 if remaining[i, f] < thresh else 0
             i += 1
         i -= below
-        if i - start <= min_len:
+        if i - start <= min_in_run:
             continue
         clear(start, i, f)
         taken[start:i, f] = True
@@ -395,7 +426,65 @@ def decode_notes(
         taken[start:end, f] = True
         events.append((int(start), int(end), int(f) + MIDI_OFFSET, amplitude))
 
+    if min_in_run < min_len:
+        in_run = _in_runs({event[0] for event in events})
+        events = [e for e in events if e[1] - e[0] > min_len or e[0] in in_run]
     return events
+
+
+def _in_runs(starts: set[int]) -> set[int]:
+    """The attacks (frames) that are part of a run: RUN_NOTES or more in a row, each RUN_GAP after
+    the one before. A single short note elsewhere is more often a bow's scrape than music."""
+    shortest, longest = (seconds * SAMPLE_RATE / FFT_HOP for seconds in RUN_GAP)
+    found: set[int] = set()
+    run: list[int] = []
+    together: list[int] = []  # the attacks heard as one with the last of the run
+    for start in sorted(starts):
+        gap = start - run[-1] if run else 0
+        if run and gap < shortest:
+            together.append(start)
+            continue
+        if run and gap > longest:
+            run, together = [], []
+        run.append(start)
+        if len(run) >= RUN_NOTES:
+            found.update(run, together)
+    return found
+
+
+def _without_ringing(
+    notes: list[Note], audio: np.ndarray, offset: float, ring_db: float, speed: float = 1.0
+) -> list[Note]:
+    """Leave out the notes at the end that are only the last note ringing (see RING_RISE).
+    `speed` is how much faster the audio is played than the notes' times say (see RETUNE_FROM)."""
+    count = len(audio) // FFT_HOP
+    if count < 20 or not notes:
+        return notes
+    power = (audio[: count * FFT_HOP].reshape(count, FFT_HOP) ** 2).mean(axis=1)
+    level = 10 * np.log10(np.convolve(power, np.ones(5) / 5, "same") + 1e-12)
+    reach = int(RING_BEFORE * SAMPLE_RATE / FFT_HOP)
+
+    def quiet(frame: int) -> bool:
+        return bool(level[frame : frame + 13].max() <= level[max(0, frame - reach) : max(1, frame)].max() - ring_db)
+
+    kept = list(notes)
+    while len(kept) > 1:
+        last, before = kept[-1], kept[:-1]
+        frame = min(int((last.start - offset) / speed * SAMPLE_RATE / FFT_HOP), count - 1)
+        after = float(level[frame : frame + 13].max())
+        rise = after - float(level[max(0, frame - 13) : max(1, frame - 3)].min())
+        rings_on = any(
+            n.end - last.start >= (-0.03 if n.pitch == last.pitch else RING_OVERLAP) for n in before[-4:]
+        )
+        if not quiet(frame) or rise >= RING_RISE or not rings_on:
+            break
+        kept = before
+    # A bow change half heard while the last note rings is only the ringing wavering.
+    last = kept[-1]
+    frames = [min(int((t - offset) / speed * SAMPLE_RATE / FFT_HOP), count - 1) for t in last.changes]
+    changes = tuple(t for t, k in zip(last.changes, frames, strict=True) if not quiet(k))
+    kept[-1] = replace(last, changes=changes)
+    return kept
 
 
 def transcribe_general(
@@ -406,6 +495,13 @@ def transcribe_general(
 ) -> list[Note]:
     """Transcribe any instrument with Basic Pitch. Times are measured from the start of the file."""
     audio = load_audio(path, start, end)
+    speed = 1.0
+    off = tuning(audio)
+    if abs(off) >= RETUNE_FROM:
+        import librosa
+
+        speed = 2 ** (-off / 12)
+        audio = librosa.resample(audio, orig_sr=SAMPLE_RATE * speed, target_sr=SAMPLE_RATE)
     frames, onsets = run_model(audio)
     times = frame_times(frames.shape[0] + 1)
     rebow = options.rebow_db is not None or options.rebow_score is not None
@@ -415,17 +511,20 @@ def transcribe_general(
     offset = start or 0.0
     notes = [
         Note(
-            start=round(float(times[s]) + offset, 4),
-            end=round(float(times[e]) + offset, 4),
+            start=round(float(times[s]) * speed + offset, 4),
+            end=round(float(times[e]) * speed + offset, 4),
             pitch=pitch,
             velocity=int(np.clip(round(127 * amplitude), 1, 127)),
             changes=tuple(
-                round(float(times[k]) + offset, 4) for k, p in changes if p == pitch and s + 4 <= k <= e - 4
+                round(float(times[k]) * speed + offset, 4) for k, p in changes if p == pitch and s + 4 <= k <= e - 4
             ),
         )
         for s, e, pitch, amplitude in events
     ]
-    return sorted(notes, key=lambda n: (n.start, n.pitch))
+    notes = sorted(notes, key=lambda n: (n.start, n.pitch))
+    if options.ring_db is None:
+        return notes
+    return _without_ringing(notes, audio, offset, options.ring_db, speed)
 
 
 MODELS = ("auto", "piano", "general")

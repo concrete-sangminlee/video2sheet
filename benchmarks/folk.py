@@ -1,6 +1,6 @@
 """Measure the beat and bar lines on folk tunes, played as a violin alone would play them.
 
-    python benchmarks/folk.py [--accompanied] [--half train] [--every 5]
+    python benchmarks/folk.py [--accompanied] [--given-meter] [--half train] [--every 5]
 
 real.py measures piano performances. This one measures simple tunes: thousands of folk
 songs and dances that come with music21 (the Essen folksong collection, O'Neill's Music
@@ -8,7 +8,8 @@ of Ireland, Ryan's Mammoth Collection), whose time signatures and bar lines are 
 down. No recording goes with them, so each is performed here with a player's timing: the
 tempo wanders and slows at the end, notes start a little early or late, some are missed,
 and some repeated notes run together, as happens when a recording is transcribed.
-With --accompanied, simple chords are played under them. There is no audio.
+With --accompanied, simple chords are played under them; with --given-meter, the program is told
+the time signature, as on the web page. There is no audio.
 
 The table reports what real.py does (beat, pulse and bars), and
   exact     share of the tunes with the right time signature, tempo and bar lines
@@ -37,6 +38,7 @@ import numpy as np
 from pieces import VIOLIN_PIECES
 from real import WINDOW, f_measure, levels
 from video2sheet.notes import Note
+from video2sheet.pipeline import analyze
 from video2sheet.rhythm import estimate_meters
 
 COLLECTIONS = ("essenFolksong", "oneills1850", "ryansMammoth")
@@ -271,10 +273,11 @@ def perform(tune: Tune, seed: int = 0, accompanied: bool = False) -> tuple[list[
     return sorted(heard, key=lambda n: n.start), when(beats), when(lines)
 
 
-def measure(job: tuple[Tune, int, bool]) -> dict | None:
-    notes, beats, lines = perform(*job)
+def measure(job: tuple[Tune, int, bool, bool]) -> dict | None:
+    *performance, given = job
+    notes, beats, lines = perform(*performance)
     try:
-        meter = estimate_meters(notes)[0]
+        meter = (analyze(notes, time_signature=job[0].time_signature).meters if given else estimate_meters(notes))[0]
     except ValueError:
         return None
     found = meter.beats[(meter.beats >= beats[0] - WINDOW) & (meter.beats <= beats[-1] + WINDOW)]
@@ -298,11 +301,13 @@ def main() -> None:
     parser.add_argument("--half", choices=("test", "train", "all"), default="test")
     parser.add_argument("--every", type=int, default=4, help="take every n-th tune (default: 4)")
     parser.add_argument("--accompanied", action="store_true", help="with simple chords under the tune")
+    parser.add_argument("--given-meter", action="store_true", help="tell the program each tune's time signature")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
     chosen = tunes(args.half, args.jobs)[:: args.every]
+    jobs = [(t, 1, args.accompanied, args.given_meter) for t in chosen]
     with Pool(args.jobs) as pool:
-        results = [r for r in pool.map(measure, [(t, 1, args.accompanied) for t in chosen], chunksize=8) if r]
+        results = [r for r in pool.map(measure, jobs, chunksize=8) if r]
     keys = ("beat", "pulse", "bars", "exact", "readable")
     print(f"{'':6s} {'n':>5s}  " + "  ".join(f"{k:>8s}" for k in keys))
     for name in [*BEATS, "all"]:

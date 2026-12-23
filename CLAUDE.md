@@ -23,7 +23,7 @@ followed (`pulse.single_line`, `MELODY_BEAT_BONUS`) by `real.py --melody` too; c
 the playback violin (`voice.py`) by `benchmarks/violin_sound.py`,
 with `--bach10` and with `--tunes`.
 Changes to `pulse.py` or `rhythm.py` are also judged by `benchmarks/folk.py` (folk tunes from
-music21's corpus, with and without `--accompanied`); the network that judges beats
+music21's corpus, with and without `--accompanied`, and with `--given-meter`); the network that judges beats
 (`models/beat_evidence.npz`) is fitted by `benchmarks/fit_evidence.py`, and must be fitted
 again when `pulse.attack_features` changes.
 `real.py`, `folk.py` and `bach10.py` report the held-out half by default; never tune on it.

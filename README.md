@@ -65,17 +65,24 @@ uneven timing, missed notes and all; `benchmarks/folk.py`):
 | | Bar lines found | Time signature, tempo and bar lines right | Readable |
 | --- | --- | --- | --- |
 | the tune alone | 0.43 → 0.83 | 15% → 59% | 39% → 84% |
-| with simple chords under it | 0.83 → 0.99 | 57% → 92% | 89% → 100% |
+| with simple chords under it | 0.83 → 0.99 | 57% → 93% | 89% → 100% |
 
 The chords there are plainer than a real accompaniment, so expect less of a real one.
 Tunes in 6/8 gained the least, and their beats got a little worse: found 0.80 → 0.79 alone
-and 0.92 → 0.89 with chords, though more of their bar lines are right (0.42 → 0.78 and
-0.92 → 0.97).
+(with chords, 0.92 as before), though more of their bar lines are right (0.42 → 0.78 and
+0.92 → 0.99).
 
 Of the tune alone, 12 in a hundred became readable when a note held for four beats or more
 stopped putting the bars out of step (72% → 84%; in 4/4, 68% → 90%). The beat used to reach
 over three beats at the most, so a whole note at the end of a line was counted as three and
 every bar line after it came a beat late.
+
+Told the time signature, as the page asks for it, the program gets the time signature, tempo
+and bar lines of the tune alone right in 84% (it was 78% while a 2/2, a 2/4 or a slow 6/8 was
+often given bars of half or a third of their length: 2/2 57% → 73%, 2/4 74% → 83%, 6/8 75% →
+87%). Bars of half or twice the length count as readable, so that share did not grow with it
+(88% → 87%). In about one tune in six, then, the bar lines of a violin alone still need a tap
+on another placing.
 
 **A built-in test set** of nine short public-domain pieces, performed with human-like
 timing at one steady tempo and rendered with a piano soundfont:
@@ -83,7 +90,7 @@ timing at one steady tempo and rendered with a piano soundfont:
 | Note model | Notes found (F1) | Key right | Meter exact | Meter readable | Notes in the right place | Right length |
 | --- | --- | --- | --- | --- | --- | --- |
 | `piano` (optional extra) | 1.00 | 9 / 9 | 5 / 9 | 8 / 9 | 100% (5 pieces) | 99% |
-| `general` (built in) | 0.93 | 9 / 9 | 4 / 9 | 8 / 9 | 93% (5 pieces) | 91% |
+| `general` (built in) | 0.93 | 9 / 9 | 4 / 9 | 8 / 9 | 93% (5 pieces) | 93% |
 
 "Readable" means the score is correct but written another way than the original,
 for example 4/4 with eighth notes where the composer wrote 2/4 with sixteenths.
@@ -105,10 +112,10 @@ the Opus audio coding a video site stores:
 
 | | Melody notes heard | Written in the right place | Written notes not in the melody | Right length | Meter readable unaided |
 | --- | --- | --- | --- | --- | --- |
-| violin with piano | 91% | 94% | 2% | 91% | 10 / 11 |
-| violin alone | 93% | 98% | 0% | 94% | 7 / 11 |
-| violin with piano, in a room | 84% | 86% | 9% | 80% | 10 / 11 |
-| violin alone, in a room | 85% | 88% | 2% | 84% | 9 / 11 |
+| violin with piano | 91% | 94% | 2% | 92% | 10 / 11 |
+| violin alone | 93% | 98% | 0% | 96% | 7 / 11 |
+| violin with piano, in a room | 84% | 88% | 8% | 83% | 10 / 11 |
+| violin alone, in a room | 85% | 89% | 1% | 85% | 9 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords). Its bar lines
 often still need `--time` and `--bpm`, and even then they land in the wrong place in 3 of
@@ -145,10 +152,16 @@ in a row, both written right, that stand as many beats apart as in the score:
 
 | | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Rhythm right | Bar lines right (F) | After one tap | And two moves from a bar on |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| violin with three winds | 80% | 87% | 27% | 66% | 0.30 | 0.43 | 0.59 |
-| violin alone | 88% | 95% | 6% | 78% | 0.41 | 0.44 | 0.61 |
-| with three winds, in a room | 73% | 79% | 27% | 72% | 0.26 | 0.39 | 0.55 |
-| alone, in a room | 80% | 82% | 5% | 79% | 0.30 | 0.40 | 0.68 |
+| violin with three winds | 80% | 87% | 27% | 73% | 0.30 | 0.43 | 0.59 |
+| violin alone | 88% | 95% | 6% | 81% | 0.41 | 0.44 | 0.61 |
+| with three winds, in a room | 73% | 79% | 27% | 76% | 0.26 | 0.39 | 0.55 |
+| alone, in a room | 80% | 82% | 5% | 82% | 0.30 | 0.41 | 0.68 |
+
+A note that stands alone a sixteenth after or before a beat, and was played nearer to the beat
+than that, is now written on it: a violin entering late after a breath gave a sixteenth rest
+and a dotted note. That took the rhythm from 66% to 73% with the winds, 78% to 81% alone, and
+72% to 76% and 79% to 82% in a room (on the held-out half 65% → 71%, 79% → 82%, 71% → 74% and
+80% → 81%). One played squarely off the beat, as in a song, stays there.
 
 Counting long notes right, which did so much for the folk tunes, did not help here, where
 every line ends on a fermata: alone in a room the rhythm got better (69% → 79%) and the bar
@@ -231,6 +244,16 @@ figure the same. In the violin benchmark only one piece changed, the waltz with 
 in a room: its stray notes 21% → 15%, but a melody note before a rest is now written on
 through the rest, its echo heard as the note, where before the piano's stray note cut it
 short (right length 91% → 82% for that piece, 83% → 82% over the eleven).
+
+**What the violin part no longer does.** The last note's ringing is not written as notes
+after the end (told by the sound falling 18 dB below the two seconds before it, without a new
+attack). A recording tuned a fifth of a semitone or more away from A = 440 (an old record, a
+flat piano, a video whose speed was changed) is brought to pitch before it is listened to: at
+30 to 40 cents off, 13 to 37% of the notes found used to be others than in tune; now none to 12%. Quick notes under 110 ms are kept where at least four follow one another, so of
+sixteenths at 160 a minute 89% are heard (it was 65%). The notes a violin alone plays below G3 are
+raised instead of left out, triplet eighths are written in 2/2, one unevenly played pair is
+not a triplet, the last bar is shortened by the pickup, D–D♯–E is not spelled D–E♭–E, and an
+accidental is printed once in a bar.
 
 A player's eighths come a little early or late, and one that comes late enough was written
 a sixteenth after the beat: a chorale, which has no sixteenths, was written with dotted
@@ -557,7 +580,7 @@ It reports on the half of the pieces that was not used to fit the beat evidence;
 performance, as a violin alone would play it.
 
 `benchmarks/folk.py` measures the same on folk tunes from music21's corpus, alone or with
-`--accompanied`, and needs nothing downloaded; it too reports the half not used for fitting.
+`--accompanied`, told the time signature with `--given-meter`, and needs nothing downloaded; it too reports the half not used for fitting.
 
 `benchmarks/fit_evidence.py` fits the network that judges the beats
 (`src/video2sheet/models/beat_evidence.npz`) on the training halves of both. It needs

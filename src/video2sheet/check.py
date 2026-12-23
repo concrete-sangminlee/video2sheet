@@ -56,6 +56,26 @@ def _piano_model() -> Finding:
                    "--model piano")
 
 
+def _fonts() -> Finding:
+    """Text for which there is no font is left out of the PDF without a word, so print some and look."""
+    from .render import svg_to_png
+
+    def printed(text: str) -> bytes:
+        return svg_to_png(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" font-family="Times, serif">'
+            f'<text x="10" y="80" font-size="70px">{text}</text></svg>', width=100)
+
+    needed_for = "titles in the PDF"
+    blank = printed("")
+    if printed("A") == blank:
+        return Finding("fonts", False, "none for the text of a score, so the PDF would have no title and no "
+                       "numbers: install Liberation Serif (fonts-liberation)", needed_for)
+    if printed("가") in (blank, printed("힣")):  # nothing, or the same empty box for both
+        return Finding("fonts", False, "none for Korean, Japanese and Chinese titles: install Noto CJK "
+                       "(fonts-noto-cjk)", needed_for)
+    return Finding("fonts", True, "Latin and Korean titles print", needed_for)
+
+
 def _violin_sound() -> Finding:
     from . import voice
 
@@ -126,6 +146,7 @@ def run(online: bool = True, connect: Callable[[], object] | None = None, out=No
         _general_model(),
         _piano_model(),
         _violin_sound(),
+        _fonts(),
         _ffmpeg(),
         _downloader(),
         _javascript(),

@@ -127,3 +127,20 @@ def test_bar_lines_are_put_back_in_step_after_a_held_note():
     for wrong in (0, 4, -4):
         with pytest.raises(ValueError, match="1 to 3 beats"):
             meter.realigned(8.0, wrong, struck)
+
+
+@pytest.mark.parametrize("time_signature, qpm, per_bar", [("2/2", 100, 4), ("6/8", 60, 3)])
+def test_a_given_cut_time_or_slow_six_eight_gets_whole_bars(time_signature, qpm, per_bar):
+    """Where the beat followed is the quarter of a 2/2 or the eighth of a slow 6/8, the bars must
+    still have their full length."""
+    from video2sheet.notes import Note
+
+    lengths = {"2/2": [2, 1, 1, 1, 1, 1, 1, 3, 1, 2, 1, 1, 4], "6/8": [1, .5, .5, .5, .5, 1, .5, 1.5, 1, .5, 1, .5, 3]}
+    pitches = [67, 71, 72, 74, 72, 71, 69, 67, 69, 71, 69, 66, 67]
+    notes, at = [], 0.0
+    for _ in range(3):
+        for length, pitch in zip(lengths[time_signature], pitches, strict=True):
+            notes.append(Note(0.6 + at * 60 / qpm, 0.6 + (at + length * 0.95) * 60 / qpm, pitch, 90))
+            at += length
+    meter = estimate_meters(notes, time_signature=time_signature)[0]
+    assert np.median(np.diff(downbeats(meter))) == pytest.approx(per_bar * 60 / qpm, rel=0.03)

@@ -53,3 +53,17 @@ def test_the_deno_that_comes_with_video2sheet_is_found_off_the_path(monkeypatch)
     assert audio._options(None, None)["js_runtimes"] == {"deno": {"path": "/venv/bin/deno"},
                                                          "node": {"path": "/usr/bin/node"}}
     assert check._javascript().detail.startswith("deno: /venv/bin/deno")
+
+
+def test_missing_fonts_are_reported(monkeypatch):
+    """Without a font the PDF has no title, silently; without a Korean one, empty boxes or nothing."""
+    def draws(known):
+        def svg_to_png(svg, width):
+            text = svg.split('70px">')[1].split("<")[0]
+            return (text if text in known else "").encode()
+        monkeypatch.setattr("video2sheet.render.svg_to_png", svg_to_png)
+        return check._fonts()
+
+    assert "fonts-liberation" in draws("").detail
+    assert "fonts-noto-cjk" in draws("A").detail
+    assert draws("A가힣").ok

@@ -394,6 +394,12 @@ def _total(
 _TRACKED_LEVEL_BONUS = 5.0
 _REGROUPED_BONUS = 2.5  # the tracked bars, regrouped (6/8 read as 3/4 and the other way)
 _PATH_PHASE_BONUS = 2.5
+# The tracker may follow the eighths of a slow 6/8, or the quarters of a 2/2: its bars of six
+# or four are then this one's, with every third or second beat the beat. Chosen on the training
+# half of the folk tunes. Four beats in 2/4 are only likely when the time signature is given,
+# and in 2/2, whose bar has four quarters, likelier still.
+_SIXES_BONUS, _SIXES_GIVEN_BONUS = 2.5, 4.2  # unasked, more would read a quick 3/4 as one beat to the bar
+_PAIRED_BONUS, _PAIRED_GIVEN_BONUS, _PAIRED_HALVES_BONUS = 2.5, 5.0, 8.0
 _REPEAT_WEIGHT = 6.0  # rhythm repeating bar by bar (see _repetition)
 _PATH_WEIGHT = 0.3  # how much worse the tracker found this bar length than its best one
 
@@ -412,6 +418,9 @@ def _levels(path: pulse.Tracked) -> list[_Level]:
     and the tracked bars regrouped (two beats of three in place of three beats of two, and
     the other way round: 6/8 against 3/4, the commonest close call)."""
     beats, per_bar = path.beats, path.per_bar
+    start = path.first_downbeat
+    if per_bar == 6:
+        return [_Level("sixes", beats[start % 3 :: 3], 2, (True,), start // 3)]
     middle = beats[:-1] + np.diff(beats) / 2
     either = (False, True)
     out = [
@@ -421,8 +430,10 @@ def _levels(path: pulse.Tracked) -> list[_Level]:
         _Level("half, shifted", beats[1::2], per_bar, either, None),
         _Level("off the beat", middle, per_bar, either, None),
     ]
+    if per_bar == 4:
+        out.append(_Level("paired", beats[start % 2 :: 2], 2, either, start // 2))
     if per_bar in (2, 3):
-        bars = beats[path.first_downbeat :: per_bar]
+        bars = beats[start :: per_bar]
         if len(bars) >= 3:
             parts = 5 - per_bar  # 2 -> 3 beats, 3 -> 2 beats
             fractions = np.arange(parts) / parts
@@ -461,9 +472,17 @@ def _readings(notes: list[Note], bpm_hint: float | None, time_signature: str | N
     bar_lengths = {n for _, n in shapes}
     # 3/4 can come from regrouping a path of two beats to the bar, 6/8 from one of three.
     bar_lengths |= {5 - n for triple, n in shapes if (triple, n) in ((False, 3), (True, 2))}
+    if (False, 2) in shapes:
+        bar_lengths.add(4)  # the four quarters of 2/2, or four eighths of 2/4
+    if (True, 2) in shapes and not bpm_hint:
+        bar_lengths.add(6)  # the six eighths of 6/8
     paths = pulse.track(times, [e.pitches for e in events], notes, tuple(sorted(bar_lengths)), settings)
 
     level_bonus = {"tracked": _TRACKED_LEVEL_BONUS, "regrouped": _REGROUPED_BONUS}
+    level_bonus["sixes"] = _SIXES_GIVEN_BONUS if time_signature else _SIXES_BONUS
+    level_bonus["paired"] = _PAIRED_GIVEN_BONUS if time_signature else _PAIRED_BONUS
+    if time_signature == "2/2":
+        level_bonus["paired"] = _PAIRED_HALVES_BONUS
     if bpm_hint:
         # The tempo is known, so only where the beat falls is in question: syncopated
         # music can pull the tracker half a beat off, so both places compete on the notes.
