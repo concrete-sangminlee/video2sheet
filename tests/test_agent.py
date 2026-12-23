@@ -7,12 +7,13 @@ from types import SimpleNamespace
 import pytest
 
 import synth
-from video2sheet import cli
-from video2sheet.agent import provision, tools
+from video2sheet import cli, pipeline
+from video2sheet.agent import provision
 from video2sheet.agent.job import Job
 from video2sheet.agent.prompt import kickoff
 from video2sheet.agent.runner import run_session
 from video2sheet.agent.tools import TOOLS, run_tool
+from video2sheet.audio import Stopped
 
 
 @pytest.fixture(scope="module")
@@ -170,8 +171,8 @@ def test_session_runs_tools_here_and_saves_the_score(recording, tmp_path):
 
 def test_a_dropped_connection_does_not_repeat_work(recording, tmp_path, monkeypatch):
     calls = []
-    real = tools.transcribe
-    monkeypatch.setattr(tools, "transcribe", lambda *a, **k: calls.append(1) or real(*a, **k))
+    real = pipeline.transcribe
+    monkeypatch.setattr(pipeline, "transcribe", lambda *a, **k: calls.append(1) or real(*a, **k))
     from video2sheet.agent import runner
 
     monkeypatch.setattr(runner, "RECONNECT_DELAY", 0)
@@ -190,6 +191,28 @@ def test_stopping_early_is_reported(recording, tmp_path):
     outcome = run_session(client, job, CONFIG, kickoff([]), 0.5)
     assert outcome.stop_reason == "budget_reached"
     assert job.finished is None and job.score is not None
+
+
+def test_the_page_can_stop_the_agent_and_keep_its_draft(recording, tmp_path):
+    client = FakeClient(FULL_RUN)
+    client.cost_cents = "17"
+    job = Job(source=str(recording), directory=tmp_path)
+
+    def check():
+        if job.score is not None:
+            raise Stopped("You stopped this one.")
+
+    outcome = run_session(client, job, CONFIG, kickoff([]), 0.5, check=check)
+    assert client.sent[-1] == {"type": "user.interrupt"}  # or it would go on costing money
+    assert outcome.stop_reason == "interrupted" and outcome.cost == 0.17
+    assert job.score is not None and job.finished is None
+
+
+def test_the_agent_keeps_to_the_length_limit(recording, tmp_path):
+    job = Job(source=str(recording), directory=tmp_path, max_minutes=0.1)
+    run_tool(job, "get_source_info", {})
+    refused = run_tool(job, "transcribe", {"model": "general"})
+    assert refused.is_error and "limit" in refused.text
 
 
 def test_tool_mistakes_come_back_as_errors(recording, tmp_path):
@@ -466,8 +489,8 @@ def test_the_agent_can_listen_for_a_violin_part(recording, tmp_path, monkeypatch
     from video2sheet.transcribe import options_for
 
     seen = []
-    real = tools.transcribe
-    monkeypatch.setattr(tools, "transcribe", lambda path, model, options, **k: seen.append(options) or real(
+    real = pipeline.transcribe
+    monkeypatch.setattr(pipeline, "transcribe", lambda path, model, options, **k: seen.append(options) or real(
         path, model, options, **k))
     job = Job(source=str(recording), directory=tmp_path)
     assert not run_tool(job, "transcribe", {"model": "general", "violin": True}).is_error

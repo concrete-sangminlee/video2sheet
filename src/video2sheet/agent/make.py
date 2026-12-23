@@ -110,11 +110,13 @@ def make(
     cookies: str | None = None,
     max_minutes: float = MAX_MINUTES,
     connect: Callable[[], object] = connect,
+    check: Callable[[], None] = lambda: None,
 ) -> Made:
     """Hand one transcription to the agent and save what it made.
 
     Raises AudioError for a missing file, NotSignedIn, spending.LimitReached, and the
-    Claude API's own errors (see explain()).
+    Claude API's own errors (see explain()). `check` may raise audio.Stopped to stop the agent:
+    the session is ended, and what it had written by then is saved.
     """
     from ..pipeline import export
     from . import provision
@@ -135,7 +137,8 @@ def make(
     entry = spending.reserve(allowed, job.label)
     started: list[str] = []
     try:
-        outcome = run_session(client, job, config, kickoff(wishes), allowed, log, started=started.append)
+        outcome = run_session(client, job, config, kickoff(wishes), allowed, log, started=started.append,
+                              check=check)
     except BaseException:
         # Never started: nothing was spent. Started: the cost is unknown, so it keeps counting at its budget.
         spending.settle(entry, None if started else 0.0, started[0] if started else None)

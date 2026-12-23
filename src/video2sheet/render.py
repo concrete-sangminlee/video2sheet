@@ -10,6 +10,7 @@ from pathlib import Path
 
 # A4 at Verovio's unit of a tenth of a millimetre.
 _PAGE_WIDTH, _PAGE_HEIGHT = 2100, 2970
+_PHONE_WIDTH = 1200  # the same music on lines a phone held upright can show large enough to read
 _TITLE_WIDTH = 18600  # what a title may take of the 19000 units between the margins
 
 
@@ -79,8 +80,10 @@ def _header(title: str, subtitle: str) -> str:
     return '<g class="pgHead">' + "".join(lines) + "</g>"
 
 
-def render_svg(musicxml: str | Path, title: str = "", subtitle: str = "", scale: int = 40) -> list[str]:
-    """Engrave a MusicXML file. Returns one SVG document per page."""
+def render_svg(musicxml: str | Path, title: str = "", subtitle: str = "", scale: int = 40,
+               phone: bool = False) -> list[str]:
+    """Engrave a MusicXML file. Returns one SVG document per page. With `phone`, on one narrow
+    page as long as the music, without the title."""
     import verovio
 
     toolkit = verovio.toolkit()
@@ -90,15 +93,16 @@ def render_svg(musicxml: str | Path, title: str = "", subtitle: str = "", scale:
     toolkit.setResourcePath(str(resources.files("verovio") / "data"))
     toolkit.setOptions(
         {
-            "pageWidth": _PAGE_WIDTH,
-            "pageHeight": _PAGE_HEIGHT,
+            "pageWidth": _PHONE_WIDTH if phone else _PAGE_WIDTH,
+            "pageHeight": 60000 if phone else _PAGE_HEIGHT,
+            "adjustPageHeight": phone,
             "scale": scale,
             "pageMarginTop": 100,
             "pageMarginBottom": 100,
-            "pageMarginLeft": 100,
-            "pageMarginRight": 100,
+            "pageMarginLeft": 40 if phone else 100,
+            "pageMarginRight": 40 if phone else 100,
             "footer": "none",
-            "header": "auto",
+            "header": "none" if phone else "auto",
             "bottomMarginHeader": 9.0 if len(_title_lines(title)[0]) > 1 else 5.0,  # room for _header's lines
             "breaks": "auto",
             "mnumInterval": 1,  # number every bar, so a bar can be referred to
@@ -160,10 +164,14 @@ def write_pdf(svgs: list[str], path: Path, dpi: int = 200) -> Path:
     return path
 
 
-def write_html(svgs: list[str], path: Path, title: str) -> Path:
-    """Save a single self-contained web page showing every page of the score."""
+def write_html(svgs: list[str], path: Path, title: str, phone: list[str] = ()) -> Path:
+    """Save a single self-contained web page showing every page of the score; `phone` is the
+    same score on narrow pages, shown instead on a narrow screen."""
     safe_title = _escape(title)
-    body = "\n".join(f'<section class="page">{_XML_DECLARATION.sub("", svg)}</section>' for svg in svgs)
+    body = "\n".join(
+        f'<section class="page{kind}">{_XML_DECLARATION.sub("", svg)}</section>'
+        for kind, pages in ((" wide" if phone else "", svgs), (" narrow", phone)) for svg in pages
+    )
     path.write_text(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{safe_title}</title>"
@@ -172,6 +180,7 @@ def write_html(svgs: list[str], path: Path, title: str) -> Path:
         ".page{background:#fbfaf6;max-width:900px;margin:20px auto;box-shadow:0 2px 3px rgba(0,0,0,.3),"
         "0 26px 44px -26px rgba(0,0,0,.75)}"
         ".page svg{display:block;width:100%;height:auto}"
+        ".narrow{display:none}@media screen and (max-width:600px){.wide{display:none}.narrow{display:block;margin:0}}"
         "@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;page-break-after:always}}"
         f"</style></head><body>\n{body}\n</body></html>\n",
         encoding="utf-8",

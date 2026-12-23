@@ -11,7 +11,7 @@ from .. import notation, render
 from ..harmony import parse_key
 from ..notes import save_notes, summarize_notes, write_midi
 from ..pipeline import analyze, export
-from ..transcribe import options_for, transcribe
+from ..transcribe import options_for
 from .job import Job
 
 PAGE_WIDTH = 1000  # pixels; an A4 page is then 1414 tall, inside the size Claude reads at full detail
@@ -337,7 +337,7 @@ def _get_source_info(job: Job, arguments: dict) -> ToolResult:
         if audio_module.is_url(job.source):
             job.info = audio_module.video_info(job.source, job.cookies_from_browser, job.cookies)
         else:
-            job.audio_path, job.info = audio_module.local_audio(job.source)
+            job.audio_path, job.info = audio_module.local_audio(job.source, job.directory)
     info = job.info.as_dict()
     if audio_module.is_url(job.source):
         info["kind"] = "video link"
@@ -348,15 +348,18 @@ def _get_source_info(job: Job, arguments: dict) -> ToolResult:
 
 
 def _transcribe(job: Job, arguments: dict) -> ToolResult:
-    if job.audio_path is None:
-        job.audio_path, job.info = audio_module.get_audio(
-            job.source, job.directory, job.cookies_from_browser, job.cookies, job.max_minutes
-        )
     start, end = arguments.get("start"), arguments.get("end")
     if start is not None and end is not None and end <= start:
         return ToolResult("end must be later than start.", is_error=True)
+    if job.audio_path is None:
+        job.audio_path, job.info = audio_module.get_audio(
+            job.source, job.directory, job.cookies_from_browser, job.cookies, job.max_minutes, start, end
+        )
+    audio_module.check_length(job.info.duration, job.max_minutes, start, end)
     part = "violin" if arguments.get("violin") else "piano"
-    notes, model = transcribe(job.audio_path, arguments.get("model", "auto"), options_for(part), start=start, end=end)
+    from ..pipeline import hear
+
+    notes, model = hear(job.audio_path, job.directory, arguments.get("model", "auto"), options_for(part), start, end)
     if len(notes) < 8:
         return ToolResult(
             f"Only {len(notes)} notes were found. The audio may be silent, speech or percussion only; "

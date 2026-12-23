@@ -8,7 +8,7 @@
   <identification>
     <creator type="composer">Transcribed by video2sheet</creator>
     <encoding>
-      <encoding-date>2026-12-22</encoding-date>
+      <encoding-date>2026-12-23</encoding-date>
       <software>music21 v.10.5.2</software>
       <supports element="beam" type="yes" />
       <supports element="stem" type="yes" />
@@ -22,12 +22,12 @@
     </scaling>
   </defaults>
   <part-list>
-    <score-part id="P8688297f2ce17f4c047dae2bdf9c7df0">
+    <score-part id="P008c6101e009aeb2c0d0a2062ac16ee3">
       <part-name>Violin</part-name>
     </score-part>
   </part-list>
   <!--=========================== Part 1 ===========================-->
-  <part id="P8688297f2ce17f4c047dae2bdf9c7df0">
+  <part id="P008c6101e009aeb2c0d0a2062ac16ee3">
     <!--========================= Measure 0 ==========================-->
     <measure implicit="no" number="0">
       <attributes>
@@ -442,7 +442,6 @@
         </pitch>
         <duration>5040</duration>
         <type>eighth</type>
-        <accidental>sharp</accidental>
         <stem>up</stem>
         <beam number="1">end</beam>
       </note>
@@ -463,10 +462,17 @@
           <step>A</step>
           <octave>4</octave>
         </pitch>
-        <duration>15120</duration>
+        <duration>10080</duration>
         <type>quarter</type>
-        <dot />
       </note>
+      <note print-object="no" print-spacing="yes">
+        <rest />
+        <duration>5040</duration>
+        <type>eighth</type>
+      </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+      </barline>
     </measure>
   </part>
 </score-partwise>

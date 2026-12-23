@@ -8,7 +8,7 @@
   <identification>
     <creator type="composer">Transcribed by video2sheet</creator>
     <encoding>
-      <encoding-date>2026-12-22</encoding-date>
+      <encoding-date>2026-12-23</encoding-date>
       <software>music21 v.10.5.2</software>
       <supports element="beam" type="yes" />
       <supports element="stem" type="yes" />
@@ -22,12 +22,12 @@
     </scaling>
   </defaults>
   <part-list>
-    <score-part id="Pd6d519161bb8e373ed75c03e96eca70f">
+    <score-part id="P596fcae975766728ff589ce4bc0633ef">
       <part-name>Violin</part-name>
     </score-part>
   </part-list>
   <!--=========================== Part 1 ===========================-->
-  <part id="Pd6d519161bb8e373ed75c03e96eca70f">
+  <part id="P596fcae975766728ff589ce4bc0633ef">
     <!--========================= Measure 1 ==========================-->
     <measure implicit="no" number="1">
       <attributes>
@@ -325,6 +325,9 @@
         <duration>20160</duration>
         <type>half</type>
       </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+      </barline>
     </measure>
   </part>
 </score-partwise>

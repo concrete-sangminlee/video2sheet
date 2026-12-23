@@ -8,10 +8,13 @@ font-display:swap}
 --rosin:#d9a03c;--rosin-ink:#2a1c05;--rosin-dark:#8a5a0c;--moss:#9db5ab;--edge:rgba(28,31,29,.32);
 --bad:#f3a092;--bad-ink:#a1281c}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--velvet);color:var(--paper);-webkit-text-size-adjust:100%;
-font:17px/1.55 "V2S Schola","Century Schoolbook","TeX Gyre Schola",Georgia,serif}
+font:17px/1.55 "V2S Schola","Century Schoolbook","TeX Gyre Schola",Georgia,
+"Noto Serif KR","Noto Serif CJK KR","Nanum Myeongjo",AppleMyungjo,Batang,serif}
 main{max-width:42rem;margin:0 auto;padding:10px 18px 80px}
 a{color:var(--rosin);text-underline-offset:.2em;text-decoration-thickness:1px}
+h1,.error{overflow-wrap:anywhere}
 h1{font-weight:400;font-size:2.15rem;line-height:1.12;margin:.5em 0 .2em}
 h2{font-weight:400;font-style:italic;font-size:1.3rem;line-height:1.3;margin:1.8em 0 .4em}
 p{margin:.5em 0}
@@ -22,6 +25,9 @@ font-size:1.1rem}
 .brand .glyph{display:block}
 button.quiet{font:inherit;font-size:.95rem;font-style:italic;color:var(--moss);background:none;border:0;padding:.5em 0;
 cursor:pointer}
+.top nav{display:flex;align-items:center;gap:1em}
+a.language{font-size:.95rem;font-style:italic;color:var(--moss)}
+.source{color:var(--moss);font-size:.88rem;overflow-wrap:anywhere;margin:0}
 .lede{color:var(--moss);font-style:italic;font-size:1.08rem;margin:0 0 1.2em}
 .hint{color:var(--moss);font-style:italic;font-size:.93rem}
 .small{color:var(--moss);font-size:.88rem}
@@ -42,7 +48,7 @@ input[type=file]::file-selector-button{font:inherit;color:var(--ink);background:
 border-radius:3px;padding:.45em .9em;margin-right:.8em;cursor:pointer}
 input[type=radio],input[type=checkbox]{accent-color:var(--ink)}
 .choice{display:flex;gap:.6em;align-items:baseline;font-weight:400;margin:.6em 0}
-.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1 1 140px}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1 1 140px}.row>.wide{flex:2 1 190px}
 fieldset{border:0;padding:0;margin:1.2em 0 0;min-width:0}legend{padding:0;font-weight:700;font-size:.97rem;
 margin:0 0 .35em}
 .seg{display:flex;border:1px solid var(--ink);border-radius:3px;overflow:hidden}
@@ -58,13 +64,17 @@ border:1px solid var(--edge);border-radius:3px;cursor:pointer}
 .chips .glyph{fill:currentColor;display:block}
 .seg input:checked+span,.chips input:checked+span{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .seg input:focus-visible+span,.chips input:focus-visible+span{outline:2px solid var(--rosin-dark);outline-offset:2px}
+.go:disabled{opacity:.75;cursor:default}
 .go,.sheet .go{display:block;width:100%;margin:1.5em 0 0;padding:.8em 1em;font:inherit;font-size:1.12rem;
 font-weight:700;text-align:center;color:var(--rosin-ink);background:var(--rosin);border:0;border-radius:3px;
 cursor:pointer;text-decoration:none}
-details{margin-top:1.3em}summary{cursor:pointer;font-style:italic;color:var(--moss)}
+details{margin-top:1.3em}.remove .hint{margin:.6em 0 0}
+summary{cursor:pointer;font-style:italic;color:var(--moss)}
 .sheet summary{color:var(--ink)}
 .contents{list-style:none;margin:0;padding:0}
-.contents a{display:flex;align-items:baseline;gap:.5em;padding:.45em 0;color:var(--paper);text-decoration:none}
+.contents a{display:block;padding:.45em 0;color:var(--paper);text-decoration:none}
+.contents .row{display:flex;flex-wrap:nowrap;align-items:baseline;gap:.5em}
+.contents .about{display:block;color:var(--moss);font-size:.85rem;overflow-wrap:anywhere}
 .contents .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .contents a:hover .name{text-decoration:underline}
 .contents .lead{flex:1 1 1.5em;min-width:1.5em;border-bottom:2px dotted rgba(157,181,171,.4);align-self:center;
@@ -98,22 +108,31 @@ background:var(--rosin);color:var(--rosin-ink);cursor:pointer}
 background:none;border:0;cursor:pointer;white-space:nowrap}
 .switch button+button{border-left:1px solid rgba(251,250,246,.38)}
 .switch button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
-@media (max-width:30rem){.switch{flex:1 1 100%}}
+@media (max-width:30rem){.where{font-size:.95rem}.switch button{padding:.45em .55em;font-size:.85rem}}
 .strip{display:flex;gap:2px;height:20px;margin-top:12px;cursor:pointer;touch-action:manipulation}
 .strip.dense{gap:0}
 .strip i{flex:1 1 0;background:rgba(251,250,246,.13);transition:background-color .3s ease-out}
 .strip i.past{background:rgba(217,160,60,.4)}.strip i.now{background:var(--rosin)}
 @media (prefers-reduced-motion:reduce){.strip i{transition:none}}
 .player .hint{margin:.6em 0 0;font-size:.85rem}
+.player.used .hint{display:none}
 audio{display:block;width:100%;margin-top:.5em}
-iframe{display:block;width:calc(100% + 36px);height:80vh;margin:0 -18px;border:0;background:var(--velvet)}
+iframe{display:block;width:calc(100% + 36px);height:80vh;max-height:80vh;
+margin:0 -18px;border:0;background:var(--velvet)}
 button.other{display:block;width:100%;margin-top:.6em;padding:.7em .85em;text-align:left;font:inherit;
 color:var(--ink);background:none;border:1px solid var(--edge);border-radius:3px;cursor:pointer}
+main>form .other,.remove .other{color:var(--paper);border-color:rgba(251,250,246,.38)}
+.remove .other{color:var(--bad)}
 .files ul{padding-left:1.1em}
 pre{white-space:pre-wrap;word-break:break-word;max-height:22em;overflow:auto;margin:.6em 0 0;padding:12px 14px;
 background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace}
-.demo{color:var(--paper);font-style:italic;margin:.2em 0 1em}.demo a{color:var(--rosin)}form[inert]{opacity:.55}</style></head><body><main><header class="top"><a class="brand" href="../"><svg xmlns="http://www.w3.org/2000/svg" class="glyph" viewBox="0 -1100 1150 1780" width="1.68em" height="2.6em" focusable="false" aria-hidden="true"><g fill="#9db5ab" fill-opacity="0.6"><rect x="0" y="244" width="1150" height="12"/><rect x="0" y="-6" width="1150" height="12"/><rect x="0" y="-256" width="1150" height="12"/><rect x="0" y="-506" width="1150" height="12"/><rect x="0" y="-756" width="1150" height="12"/></g><g fill="#d9a03c"><path transform="translate(150 0) scale(1,-1)" d="M441 -245c-23 -4 -48 -6 -76 -6c-59 0 -102 7 -130 20c-88 42 -150 93 -187 154c-26 44 -43 103 -48 176c0 6 -1 13 -1 19c0 54 15 111 45 170c29 57 65 106 110 148s96 85 153 127c-3 16 -8 46 -13 92c-4 43 -5 73 -5 89c0 117 16 172 69 257c34 54 64 82 89 82 c21 0 43 -30 69 -92s39 -115 41 -159v-15c0 -109 -21 -162 -67 -241c-13 -20 -63 -90 -98 -118c-13 -9 -25 -19 -37 -29l31 -181c8 1 18 2 28 2c58 0 102 -12 133 -35c59 -43 92 -104 98 -184c1 -7 1 -15 1 -22c0 -123 -87 -209 -181 -248c8 -57 17 -110 25 -162 c5 -31 6 -58 6 -80c0 -30 -5 -53 -14 -70c-35 -64 -88 -99 -158 -103c-5 0 -11 -1 -16 -1c-37 0 -72 10 -108 27c-50 24 -77 59 -80 105v11c0 29 7 55 20 76c18 28 45 42 79 44h6c49 0 93 -42 97 -87v-9c0 -51 -34 -86 -105 -106c17 -24 51 -36 102 -36c62 0 116 43 140 85 c9 16 13 41 13 74c0 20 -1 42 -5 67c-8 53 -18 106 -26 159zM461 939c-95 0 -135 -175 -135 -286c0 -24 2 -48 5 -71c50 39 92 82 127 128c40 53 60 100 60 140v8c-4 53 -22 81 -55 81h-2zM406 119l54 -326c73 25 110 78 110 161c0 7 0 15 -1 23c-7 95 -57 142 -151 142h-12 zM382 117c-72 -2 -128 -47 -128 -120v-7c2 -46 43 -99 75 -115c-3 -2 -7 -5 -10 -10c-70 33 -116 88 -123 172v11c0 68 44 126 88 159c23 17 49 29 78 36l-29 170c-21 -13 -52 -37 -92 -73c-50 -44 -86 -84 -109 -119c-45 -69 -67 -130 -67 -182v-13c5 -68 35 -127 93 -176 s125 -73 203 -73c25 0 50 3 75 9c-19 111 -36 221 -54 331z"/></g></svg><span>video2sheet</span></a></header><p class="back"><a href="../">&larr; Make another</a></p><h1>Minuet in G</h1><div class="score-line"><span class="tempo"><svg xmlns="http://www.w3.org/2000/svg" class="glyph" viewBox="0 -839 302 968" width="0.452em" height="1.45em" focusable="false" role="img" aria-label="quarter note"><path transform="translate(0 0) scale(1,-1)" d="M275 104v735h27v-796c0 -87 -112 -172 -203 -172c-56 0 -99 32 -99 85c0 89 90 172 203 172c29 0 54 -8 72 -24z"/></svg><span>= 120</span></span><svg xmlns="http://www.w3.org/2000/svg" class="glyph" viewBox="0 -506 427 1012" width="0.97em" height="2.3em" focusable="false" role="img" aria-label="3/4"><g transform="translate(7.5 0)"><path transform="translate(0 -250) scale(1,-1)" d="M208 250c97 0 177 -52 177 -116c0 -69 -40 -111 -118 -125c56 -5 125 -44 125 -116c0 -31 -10 -57 -31 -78c-19 -21 -45 -38 -78 -49l-50 -11c-15 -3 -36 -7 -55 -7c-50 0 -86 16 -113 38c-16 10 -23 18 -34 34c-7 13 -11 25 -11 38c0 43 27 83 68 83l3 -2 c61 0 75 -42 75 -70c0 -19 -24 -42 -26 -57c7 -17 20 -25 37 -25c44 0 94 29 94 78c0 75 -34 125 -138 125v36c84 0 131 22 131 98c0 54 -37 88 -87 88c-26 0 -43 -7 -51 -22c15 -22 44 -16 44 -70c0 -37 -37 -62 -71 -62c-22 0 -69 15 -69 76c0 79 101 116 178 116z"/></g><g transform="translate(0 0)"><path transform="translate(0 250) scale(1,-1)" d="M20 -78c84 97 114 180 134 329h170c-13 -32 -82 -132 -99 -151l-84 -97c-33 -36 -59 -63 -80 -81h162v102l127 123v-225h57v-39h-57v-34c0 -43 19 -65 57 -65v-34h-244v36c48 0 60 26 60 70v27h-203v39z"/></g></svg><span class="key">G major</span><span class="size">9 bars on 1 page</span></div><p class="demo">A demo: the recording was played by the page's own violin from the tune's notes, and the score is what the page wrote from it, given the time signature, unedited.</p><a class="go" href="score.pdf">Open the sheet music (PDF)</a><div class="player"><div class="deck" id="deck" data-first="1" hidden><button type="button" class="play" id="play" aria-label="Play"><svg class="start" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h4.2v15H6zm7.8 0H18v15h-4.2z"/></svg></button><p class="where" id="where">9 bars</p><div class="switch" id="source" role="group" aria-label="What to play"><button type="button" data-source="score" aria-pressed="true">The score</button><button type="button" data-source="recording" aria-pressed="false">The recording</button></div></div><div class="strip" id="strip" role="slider" tabindex="0" aria-label="Bar" hidden></div><p class="hint">Play the score as written or the recording, and switch between them: the other goes on from the same place in the bar. The bar being played is marked; tap a bar to play it.</p><audio id="sound" controls preload="none" src="score.mp3" data-bars="0 1.501 3.003 4.504 6.006 7.507 9.009 10.51 12.012" data-played="0.662 2.103 3.635 5.134 6.633 8.12 9.607 11.117 12.625" data-score="score.mp3" data-recording="original.mp3"></audio></div><iframe id="score" src="score.html" title="The score"></iframe><script>
+/* Hangul has no italic: a browser would only slant it. */
+html:lang(ko){word-break:keep-all}
+html:lang(ko) :not(.brand,.brand *,.word,.language),html:lang(ko) input::placeholder{font-style:normal!important}
+.demo{color:var(--paper);font-style:italic;margin:.2em 0 1em}.demo a{color:var(--rosin)}form[inert]{opacity:.55}</style></head><body><main><header class="top"><a class="brand" href="../"><svg xmlns="http://www.w3.org/2000/svg" class="glyph" viewBox="0 -1100 1150 1780" width="1.68em" height="2.6em" focusable="false" aria-hidden="true"><g fill="#9db5ab" fill-opacity="0.6"><rect x="0" y="244" width="1150" height="12"/><rect x="0" y="-6" width="1150" height="12"/><rect x="0" y="-256" width="1150" height="12"/><rect x="0" y="-506" width="1150" height="12"/><rect x="0" y="-756" width="1150" height="12"/></g><g fill="#d9a03c"><path transform="translate(150 0) scale(1,-1)" d="M441 -245c-23 -4 -48 -6 -76 -6c-59 0 -102 7 -130 20c-88 42 -150 93 -187 154c-26 44 -43 103 -48 176c0 6 -1 13 -1 19c0 54 15 111 45 170c29 57 65 106 110 148s96 85 153 127c-3 16 -8 46 -13 92c-4 43 -5 73 -5 89c0 117 16 172 69 257c34 54 64 82 89 82 c21 0 43 -30 69 -92s39 -115 41 -159v-15c0 -109 -21 -162 -67 -241c-13 -20 -63 -90 -98 -118c-13 -9 -25 -19 -37 -29l31 -181c8 1 18 2 28 2c58 0 102 -12 133 -35c59 -43 92 -104 98 -184c1 -7 1 -15 1 -22c0 -123 -87 -209 -181 -248c8 -57 17 -110 25 -162 c5 -31 6 -58 6 -80c0 -30 -5 -53 -14 -70c-35 -64 -88 -99 -158 -103c-5 0 -11 -1 -16 -1c-37 0 -72 10 -108 27c-50 24 -77 59 -80 105v11c0 29 7 55 20 76c18 28 45 42 79 44h6c49 0 93 -42 97 -87v-9c0 -51 -34 -86 -105 -106c17 -24 51 -36 102 -36c62 0 116 43 140 85 c9 16 13 41 13 74c0 20 -1 42 -5 67c-8 53 -18 106 -26 159zM461 939c-95 0 -135 -175 -135 -286c0 -24 2 -48 5 -71c50 39 92 82 127 128c40 53 60 100 60 140v8c-4 53 -22 81 -55 81h-2zM406 119l54 -326c73 25 110 78 110 161c0 7 0 15 -1 23c-7 95 -57 142 -151 142h-12 zM382 117c-72 -2 -128 -47 -128 -120v-7c2 -46 43 -99 75 -115c-3 -2 -7 -5 -10 -10c-70 33 -116 88 -123 172v11c0 68 44 126 88 159c23 17 49 29 78 36l-29 170c-21 -13 -52 -37 -92 -73c-50 -44 -86 -84 -109 -119c-45 -69 -67 -130 -67 -182v-13c5 -68 35 -127 93 -176 s125 -73 203 -73c25 0 50 3 75 9c-19 111 -36 221 -54 331z"/></g></svg><span>video2sheet</span></a><nav><a class="language" href="../ko/minuet-in-g/" lang="ko" hreflang="ko">한국어</a></nav></header><p class="back"><a href="../">&larr; Make another</a></p><h1>Minuet in G</h1><div class="score-line"><span class="tempo"><svg xmlns="http://www.w3.org/2000/svg" class="glyph" viewBox="0 -839 302 968" width="0.452em" height="1.45em" focusable="false" role="img" aria-label="quarter note"><path transform="translate(0 0) scale(1,-1)" d="M275 104v735h27v-796c0 -87 -112 -172 -203 -172c-56 0 -99 32 -99 85c0 89 90 172 203 172c29 0 54 -8 72 -24z"/></svg><span>= 120</span></span><svg xmlns="http://www.w3.org/2000/svg" class="glyph" viewBox="0 -506 427 1012" width="0.97em" height="2.3em" focusable="false" role="img" aria-label="3/4"><g transform="translate(7.5 0)"><path transform="translate(0 -250) scale(1,-1)" d="M208 250c97 0 177 -52 177 -116c0 -69 -40 -111 -118 -125c56 -5 125 -44 125 -116c0 -31 -10 -57 -31 -78c-19 -21 -45 -38 -78 -49l-50 -11c-15 -3 -36 -7 -55 -7c-50 0 -86 16 -113 38c-16 10 -23 18 -34 34c-7 13 -11 25 -11 38c0 43 27 83 68 83l3 -2 c61 0 75 -42 75 -70c0 -19 -24 -42 -26 -57c7 -17 20 -25 37 -25c44 0 94 29 94 78c0 75 -34 125 -138 125v36c84 0 131 22 131 98c0 54 -37 88 -87 88c-26 0 -43 -7 -51 -22c15 -22 44 -16 44 -70c0 -37 -37 -62 -71 -62c-22 0 -69 15 -69 76c0 79 101 116 178 116z"/></g><g transform="translate(0 0)"><path transform="translate(0 250) scale(1,-1)" d="M20 -78c84 97 114 180 134 329h170c-13 -32 -82 -132 -99 -151l-84 -97c-33 -36 -59 -63 -80 -81h162v102l127 123v-225h57v-39h-57v-34c0 -43 19 -65 57 -65v-34h-244v36c48 0 60 26 60 70v27h-203v39z"/></g></svg><span class="key">G major</span><span class="size">8 bars, 1 page</span></div><p class="demo">A demo: the recording was played by the page's own violin from the tune's notes, and the score is what the page wrote from it, given the time signature, unedited.</p><a class="go" href="score.pdf">Open the sheet music (PDF)</a><div class="player"><div class="deck" id="deck" data-first="1" hidden><button type="button" class="play" id="play" aria-label="Play"><svg class="start" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h4.2v15H6zm7.8 0H18v15h-4.2z"/></svg></button><p class="where" id="where">8 bars</p><div class="switch" id="source" role="group" aria-label="What to play"><button type="button" data-source="score" aria-pressed="true">The score</button><button type="button" data-source="recording" aria-pressed="false">The recording</button></div></div><div class="strip" id="strip" role="slider" tabindex="0" aria-label="Bar" hidden></div><p class="hint">Play the score as written or the recording, and switch between them: the other goes on from the same place in the bar. The bar being played is marked; tap a bar to play it.</p><audio id="sound" controls preload="none" src="score.mp3" data-bars="0 1.498 2.996 4.494 5.992 7.489 8.987 10.485" data-played="0.662 2.103 3.635 5.134 6.633 8.12 9.607 11.117" data-score="score.mp3" data-recording="original.mp3"></audio></div><iframe id="score" src="score.html" title="The score"></iframe><script>
 (function () {
+  var words = JSON.parse(document.body.dataset.words || "{}");
+  function say(text) { return words[text] || text; }
   var sound = document.getElementById("sound"), frame = document.getElementById("score");
   function times(text) { return (text || "").split(" ").filter(Boolean).map(Number); }
   var written = times(sound && sound.dataset.bars), played = times(sound && sound.dataset.played);
@@ -122,6 +141,7 @@ background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-mo
   var button = document.getElementById("play"), where = document.getElementById("where");
   var count = written.length, first = deck && deck.dataset.first ? Number(deck.dataset.first) : 1;
   var starts = written, boxes = [], cells = [], now = -1, running = false;
+  var away = false;  // the reader has scrolled off to something else since playing began
   function bar(time) {
     var low = 0, high = starts.length - 1;
     while (low < high) {
@@ -133,22 +153,39 @@ background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-mo
   function show(index) {
     if (!cells.length) return;
     cells.forEach(function (cell, at) { cell.className = at < index ? "past" : at === index ? "now" : ""; });
-    where.textContent = index < 0 ? count + (count === 1 ? " bar" : " bars")
-      : "Bar " + (first + index) + " of " + (first + count - 1);
+    where.textContent = index < 0 ? say(count === 1 ? "{count} bar" : "{count} bars").replace("{count}", count)
+      : say("Bar {number} of {last}").replace("{number}", first + index).replace("{last}", first + count - 1);
     strip.setAttribute("aria-valuenow", String(first + Math.max(0, index)));
     strip.setAttribute("aria-valuetext", where.textContent);
   }
   function mark(index) {
     if (index === now) return;
-    if (now >= 0 && boxes.length) boxes[now].setAttribute("fill-opacity", "0");
+    if (now >= 0 && boxes.length) light(now, "0");
     now = index;
     show(index);
     if (now < 0 || !boxes.length) return;
-    boxes[now].setAttribute("fill-opacity", "0.3");
-    var view = frame.contentWindow, edge = boxes[now].getBoundingClientRect();
-    if (edge.top < 0 || edge.bottom > view.innerHeight) {
-      view.scrollBy({top: edge.top - view.innerHeight / 5, behavior: "smooth"});
-    }
+    light(now, "0.3");
+    reveal();
+  }
+  function light(index, opacity) {
+    boxes[index].forEach(function (box) { box.setAttribute("fill-opacity", opacity); });
+  }
+  // The player lies over the top of the frame and the window's edge cuts off its foot: bring
+  // the bar into the part that can be seen, by the frame's own scrolling as far as it goes and
+  // then the page's. With hardly any of the score on the screen, the reader is elsewhere.
+  function reveal() {
+    var view = frame.contentWindow, at = frame.getBoundingClientRect().top, page = frame.contentDocument;
+    var top = Math.max(0, frame.closest("main").querySelector(".player").getBoundingClientRect().bottom - at);
+    var foot = Math.min(view.innerHeight, window.innerHeight - at);
+    var edge = boxes[now].map(function (box) { return box.getBoundingClientRect(); })
+      .filter(function (size) { return size.height > 0; })[0];
+    if (!edge || foot - top < 60 || edge.top >= top && edge.bottom <= foot) return;
+    var by = edge.top - top - Math.max(8, Math.min(40, (foot - top - edge.height) / 3));
+    var most = page.documentElement.scrollHeight - view.innerHeight;
+    var inner = Math.max(-view.scrollY, Math.min(most - view.scrollY, by));
+    view.scrollBy({top: inner, behavior: "smooth"});
+    var writing = /^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName);
+    if (Math.abs(by - inner) > 1 && !away && !writing) window.scrollBy({top: by - inner, behavior: "smooth"});
   }
   function tick() {
     if (sound.ended) { running = false; mark(-1); return; }
@@ -158,7 +195,9 @@ background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-mo
   function follow() {
     if (!running) { running = true; requestAnimationFrame(tick); }
   }
+  function leave() { away = true; }
   function play() {
+    away = false;
     var playing = sound.play();
     if (playing) playing.catch(function () {});
   }
@@ -170,14 +209,27 @@ background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-mo
   }
   function go(index) {
     index = Math.max(0, Math.min(count - 1, index));
+    away = false;
     seek(starts[index]);
     mark(index);
   }
+  function fit() {  // a short score takes only the room it needs
+    var body = frame.contentDocument && frame.contentDocument.body;
+    if (body && body.querySelector("svg")) frame.style.height = Math.ceil(body.getBoundingClientRect().height) + "px";
+  }
   function ready() {
+    fit();
     var page = frame && frame.contentDocument, measures = page ? page.querySelectorAll("g.measure") : [];
-    if (boxes.length || measures.length !== count) return;
-    measures.forEach(function (measure, index) {
+    // The page may hold the score twice, for wide and narrow screens: one of them is shown.
+    ["touchmove", "wheel"].forEach(function (name) {
+      frame.contentWindow.addEventListener(name, leave, {passive: true});
+    });
+    if (boxes.length || !measures.length || measures.length % count) return;
+    measures.forEach(function (measure, nth) {
+      var index = nth % count, hidden = measure.closest(".page"), was = hidden.style.display;
+      hidden.style.display = "block";  // a hidden drawing has no sizes
       var size = measure.getBBox(), box = page.createElementNS("http://www.w3.org/2000/svg", "rect");
+      hidden.style.display = was;
       box.setAttribute("x", size.x); box.setAttribute("y", size.y);
       box.setAttribute("width", size.width); box.setAttribute("height", size.height);
       box.setAttribute("fill", "#d9a03c"); box.setAttribute("fill-opacity", "0");
@@ -186,7 +238,7 @@ background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-mo
       measure.insertBefore(box, measure.firstChild);
       measure.style.cursor = "pointer";
       measure.addEventListener("click", function () { go(index); play(); });
-      boxes.push(box);
+      (boxes[index] = boxes[index] || []).push(box);
     });
     var at = now;
     now = -1;
@@ -218,7 +270,8 @@ background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-mo
       sound.addEventListener(name, function () {
         var on = !sound.paused && !sound.ended;
         button.classList.toggle("on", on);
-        button.setAttribute("aria-label", on ? "Pause" : "Play");
+        if (on) deck.parentNode.classList.add("used");
+        button.setAttribute("aria-label", say(on ? "Pause" : "Play"));
       });
     });
     sound.removeAttribute("controls");
@@ -254,10 +307,12 @@ background:var(--deep);color:var(--moss);border-radius:3px;font:12.5px/1.5 ui-mo
   sound.addEventListener("ended", function () { mark(-1); });
   if (frame) {
     frame.addEventListener("load", ready);
+    window.addEventListener("resize", fit);
+    ["touchmove", "wheel"].forEach(function (name) { window.addEventListener(name, leave, {passive: true}); });
     if (frame.contentDocument && frame.contentDocument.readyState === "complete") ready();
   }
 })();
-</script><details class="files"><summary>Other files</summary><ul><li><a href="score.musicxml" download>MusicXML (open in MuseScore, Sibelius, Dorico, Finale)</a></li><li><a href="score.mid" download>MIDI of the score</a></li><li><a href="score.mp3" download>The score played back</a></li><li><a href="performance.mid" download>MIDI as played</a></li></ul></details><details><summary>Progress</summary><pre>Getting the audio...
+</script><section class="sheet" id="correct"><h2>Bar lines in the wrong place?</h2><p class="hint">Write it again with the beats or bar lines placed another way. It takes a few seconds; nothing is downloaded again.</p><form method="post" action="/jobs/e1085a63ab84/again#correct"><button name="other" value="0" class="other">Bar lines one beat earlier</button><button name="other" value="1" class="other">Bar lines one beat later</button><button name="other" value="2" class="other">3/4 at 60 bpm</button></form><form method="post" action="/jobs/e1085a63ab84/again#correct"><p class="hint">Right at first, but out of step from some bar on (often after a long held note)? Move the bar lines from that bar on. Each line of the score starts with the number of its first bar.</p><div class="row"><div><label for="bar">From bar</label><input id="bar" name="bar" type="number" inputmode="numeric" min="1" max="8" required></div><div class="wide"><label for="beats">Bar lines</label><select id="beats" name="beats"><option value="1">one beat later</option><option value="2">two beats later</option><option value="-1">one beat earlier</option><option value="-2">two beats earlier</option></select></div></div><button class="other">Write it again with these bar lines</button></form><h2>Something else to correct?</h2><p class="hint">Change what is wrong, and it is written again in a few seconds.</p><form method="post" action="/jobs/e1085a63ab84/again#correct"><div class="row"><div><label for="time_signature">Time signature</label><select id="time_signature" name="time_signature"><option value="2/4">2/4</option><option value="3/4" selected>3/4</option><option value="4/4">4/4</option><option value="6/8">6/8</option><option value="9/8">9/8</option><option value="12/8">12/8</option><option value="2/2">2/2</option><option value="3/8">3/8</option></select></div><div><label for="key">Key</label><select id="key" name="key"><option value="C major">C major</option><option value="G major" selected>G major</option><option value="D major">D major</option><option value="A major">A major</option><option value="E major">E major</option><option value="B major">B major</option><option value="F# major">F# major</option><option value="F major">F major</option><option value="Bb major">Bb major</option><option value="Eb major">Eb major</option><option value="Ab major">Ab major</option><option value="Db major">Db major</option><option value="A minor">A minor</option><option value="E minor">E minor</option><option value="B minor">B minor</option><option value="F# minor">F# minor</option><option value="C# minor">C# minor</option><option value="G# minor">G# minor</option><option value="D# minor">D# minor</option><option value="D minor">D minor</option><option value="G minor">G minor</option><option value="C minor">C minor</option><option value="F minor">F minor</option><option value="Bb minor">Bb minor</option></select></div></div><label for="title">Title</label><input id="title" name="title" type="text" maxlength="120" value="Minuet in G"><button class="other">Write it again</button></form></section><details class="files"><summary>Other files</summary><ul><li><a href="score.musicxml" download>MusicXML (open in MuseScore, Sibelius, Dorico, Finale)</a></li><li><a href="score.mid" download>MIDI of the score</a></li><li><a href="score.mp3" download>The score played back</a></li><li><a href="performance.mid" download>MIDI as played</a></li></ul></details><details><summary>Progress</summary><pre>Getting the audio...
 Listening to &quot;Minuet in G&quot; (0.2 min)...
-Found 34 notes with the general model. Working out the beat and key...
+Found 32 notes with the general model. Working out the beat and key...
 Writing the score: 3/4, G major, 120 beats per minute...</pre></details></main></body></html>

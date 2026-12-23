@@ -3,7 +3,8 @@
 `site/` is the web page as it looks with four finished scores, saved as plain files, so
 it can be put online where nothing runs, such as Vercel or GitHub Pages. Its form does
 nothing. The scores open, play, mark the bar being played and switch to the recording
-there, just as on the real page.
+there, just as on the real page. The pages in Korean are under `ko/`; the link at the top
+goes from one language to the other.
 
 YouTube cannot be downloaded where it was built. So each recording was played by the
 page's own violin (`voice.py`) from a public-domain tune's notes, with a player's small

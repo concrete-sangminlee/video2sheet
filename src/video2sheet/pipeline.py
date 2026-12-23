@@ -76,12 +76,13 @@ def analyze(notes: list[Note], time_signature: str | None = None, bpm: float | N
 
 
 def export(
-    score: notation.WrittenScore, directory: Path, title: str, subtitle: str
+    score: notation.WrittenScore, directory: Path, title: str, subtitle: str, check=lambda: None
 ) -> tuple[dict[str, Path], list[Path]]:
     """Write MusicXML, MIDI, the score played as sound, PDF, a web page and page images for a score.
 
     Next to the sound, `sound.bars_file` keeps when each written bar starts in it and in the
-    recording, for the web page to follow the score while either plays."""
+    recording, for the web page to follow the score while either plays. `check` is called
+    between the steps and may raise to stop."""
     directory.mkdir(parents=True, exist_ok=True)
     files = {
         "musicxml": score.write_musicxml(directory / "score.musicxml"),
@@ -95,10 +96,13 @@ def export(
         }),
         encoding="utf-8",
     )
+    check()
     svgs = render.render_svg(files["musicxml"], title=title, subtitle=subtitle)
     pages = render.write_pages(svgs, directory / "pages")
     files["pdf"] = render.write_pdf(svgs, directory / "score.pdf")
-    files["html"] = render.write_html(svgs, directory / "score.html", title)
+    check()
+    phone = render.render_svg(files["musicxml"], phone=True)
+    files["html"] = render.write_html(svgs, directory / "score.html", title, phone)
     return files, pages
 
 
@@ -110,19 +114,38 @@ def model_for(choices: Choices) -> str:
     return choices.model
 
 
-def run(source: str, directory: Path, choices: Choices | None = None, log=lambda message: None) -> Result:
+def hear(audio_path: Path, directory: Path, model: str, options, start: float | None = None,
+         end: float | None = None) -> tuple[list[Note], str]:
+    """The notes of a recording. One that breaks off or is damaged is mended by ffmpeg as far as it goes."""
+    import soundfile
+    from librosa.util.exceptions import ParameterError
+
+    try:
+        try:
+            return transcribe(audio_path, model, options, start=start, end=end)
+        except soundfile.SoundFileError:
+            mended = audio_module.decoded(audio_path, directory)
+            if mended is not None:
+                return transcribe(mended, model, options, start=start, end=end)
+    except (ParameterError, soundfile.SoundFileError):  # samples that are not numbers, or no sense at all
+        pass
+    raise audio_module.AudioError("This recording is damaged and cannot be read. Save it again as MP3.")
+
+
+def run(source: str, directory: Path, choices: Choices | None = None, log=lambda message: None,
+        check=lambda: None) -> Result:
     """Transcribe a video link or audio file into sheet music, without any AI review."""
     choices = choices if choices is not None else Choices()
     directory.mkdir(parents=True, exist_ok=True)
     log("Getting the audio...")
     audio_path, info = audio_module.get_audio(
-        source, directory, choices.cookies_from_browser, choices.cookies, choices.max_minutes
+        source, directory, choices.cookies_from_browser, choices.cookies, choices.max_minutes,
+        choices.start, choices.end, check
     )
     title = choices.title or info.title
     log(f'Listening to "{title}" ({info.duration / 60:.1f} min)...')
-    notes, model = transcribe(
-        audio_path, model_for(choices), options_for(choices.arrangement), start=choices.start, end=choices.end
-    )
+    notes, model = hear(audio_path, directory, model_for(choices), options_for(choices.arrangement),
+                        choices.start, choices.end)
     if len(notes) < 8:
         raise audio_module.AudioError(
             "Almost no notes were found in this audio. It may be silent, speech, or percussion only."
@@ -132,10 +155,11 @@ def run(source: str, directory: Path, choices: Choices | None = None, log=lambda
 
     log(f"Found {len(notes)} notes with the {model} model. Working out the beat and key...")
     heard = {"title": title, "uploader": info.uploader, "source": info.url, "model": model}
-    return _write(notes, heard, directory, choices, log)
+    return _write(notes, heard, directory, choices, log, check)
 
 
-def rewrite(previous: Path, directory: Path, choices: Choices, log=lambda message: None) -> Result:
+def rewrite(previous: Path, directory: Path, choices: Choices, log=lambda message: None,
+            check=lambda: None) -> Result:
     """Write the score of an earlier `run` again from the notes it heard, with other choices
     (another reading of the rhythm, a key, a time signature): nothing is downloaded or
     listened to again, so it takes seconds."""
@@ -152,7 +176,7 @@ def rewrite(previous: Path, directory: Path, choices: Choices, log=lambda messag
     if choices.title:
         heard["title"] = choices.title
     log(f"Writing the score again from the {len(notes)} notes heard before...")
-    return _write(notes, heard, directory, choices, log)
+    return _write(notes, heard, directory, choices, log, check)
 
 
 def other_readings(readings: list[Meter], reading: int, move: int, first_note: float) -> list[dict]:
@@ -173,7 +197,7 @@ def other_readings(readings: list[Meter], reading: int, move: int, first_note: f
     return others[:OTHERS]
 
 
-def _write(notes: list[Note], heard: dict, directory: Path, choices: Choices, log) -> Result:
+def _write(notes: list[Note], heard: dict, directory: Path, choices: Choices, log, check) -> Result:
     """Rank the readings of the rhythm, and write and engrave the score with the chosen one."""
     analysis = analyze(notes, choices.time_signature, choices.bpm)
     readings = analysis.meters[:READINGS]
@@ -199,7 +223,8 @@ def _write(notes: list[Note], heard: dict, directory: Path, choices: Choices, lo
         voices=choices.voices,
     )
     score = notation.build_score(notes, meter, key, options)
-    files, pages = export(score, directory, title, subtitle)
+    check()
+    files, pages = export(score, directory, title, subtitle, check)
     files["notes"] = directory / "notes.json"
     files["performance_midi"] = directory / "performance.mid"
 

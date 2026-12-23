@@ -163,10 +163,10 @@ def test_the_score_line_says_what_was_written():
     line = web._score_line(summary)
     assert 'aria-label="dotted quarter note"' in line and "<span>= 58</span>" in line  # the beat of 6/8
     assert 'aria-label="6/8"' in line and '<span class="key">D minor</span>' in line
-    assert '<span class="size">3 bars on 2 pages</span>' in line
+    assert '<span class="size">3 bars, 2 pages</span>' in line
     assert web._first_bar(summary) == 0  # it starts with an upbeat
     line = web._score_line({"meter": {"time_signature": "2/2", "bpm": 70}, "bar_starts_s": [[1, 0.0]], "pages": 1})
-    assert 'aria-label="half note"' in line and "1 bar on 1 page" in line
+    assert 'aria-label="half note"' in line and "1 bar, 1 page" in line
     assert web._score_line({}) == "" and web._score_line({"meter": "?", "key": 3, "bar_starts_s": 5}) == ""
     assert web._first_bar({}) == 1 and web._first_bar({"bar_starts_s": [["x"]]}) == 1
 
@@ -182,8 +182,8 @@ def test_signing_in_and_out(server):
     status, headers, page = call(server, "GET", "/", cookie=cookie)
     assert status == 200 and b"Make the score" in page
     policy = dict(rule.strip().split(" ", 1) for rule in headers["Content-Security-Policy"].split(";"))
-    assert policy["script-src"] == f"'{web._FOLLOW_HASH}'"  # no script runs but the page's own, by its hash
-    assert b"<script" not in page
+    assert policy["script-src"] == web._SCRIPT_HASHES  # no script runs but the page's own, by its hash
+    assert page.count(b"<script") == 1  # only the one that sends the form
     assert call(server, "POST", "/logout", cookie=cookie)[0] == 303
     assert b'type="password"' in call(server, "GET", "/", cookie=cookie)[2]
 
@@ -461,7 +461,7 @@ def test_a_real_quick_job_from_an_upload(server, tmp_path):
     path = response_headers["Location"]
     page = call(server, "GET", path, cookie=cookie)[2].decode()
     assert "Bar lines in the wrong place?" in page and job.others
-    assert f'action="{path}/again"' in page and html.escape(job.others[0]["label"]) in page
+    assert f'action="{path}/again#correct"' in page and html.escape(job.others[0]["label"]) in page
     form = {"Content-Type": "application/x-www-form-urlencoded"}
     status, again_headers, _ = call(server, "POST", f"{path}/again", b"other=0", form, cookie)
     assert status == 303 and again_headers["Location"] != path
@@ -555,3 +555,225 @@ def test_scores_outlive_a_restart_and_their_audio_is_freed(tmp_path, monkeypatch
     finally:
         again.shutdown()
         again.server_close()
+
+
+FORM = {"Content-Type": "application/x-www-form-urlencoded"}
+
+
+@pytest.fixture
+def quick(server, tmp_path):
+    """A real score on the page, with its path and the cookie to see it."""
+    recording = tmp_path / "twinkle.wav"
+    synth.render(synth.twinkle(bpm=100), recording)
+    cookie = sign_in(server)
+    body, headers = multipart({"kind": "quick", "model": "general", "instrument": "violin", "time_signature": "4/4"},
+                              ("My_little star.wav", recording.read_bytes()))
+    path = call(server, "POST", "/jobs", body, headers, cookie)[1]["Location"]
+    job = wait_for(server, path, cookie)
+    assert job.status == "done", job.error
+    return job, path, cookie
+
+
+def visible(page: str) -> str:
+    """The words of a page: what is between the tags, and what is read out or shown as a placeholder."""
+    page = re.sub(r"<(script|style|svg|pre)\b.*?</\1>", " ", page, flags=re.DOTALL)
+    said = re.findall(r'(?:placeholder|aria-label|title)="([^"]*)"', page)
+    return html.unescape(" | ".join([*re.sub(r"<[^>]+>", "|", page).split("|"), *said]))
+
+
+def test_a_score_is_corrected_and_removed(server, quick):
+    job, path, cookie = quick
+    assert job.label == "My little star"  # the file's name is the title of a quick score
+    summary = json.loads((job.directory / "summary.json").read_text())
+    page = call(server, "GET", path, cookie=cookie)[2].decode()
+    assert f'<option value="{summary["key"]}" selected>' in page and '<option value="4/4" selected>4/4' in page
+    same = f"time_signature=4/4&key={summary['key']}&title=My+little+star".encode()
+    status, _, refused = call(server, "POST", f"{path}/again", same, FORM, cookie)
+    assert b'id="score"' in refused  # said on the score's own page, not over the form for a new one
+    assert call(server, "GET", f"{path}/again", cookie=cookie)[1]["Location"] == path  # reloaded
+    assert status == 400 and b"Change the time signature, the key or the title first." in refused
+    for bad in (b"time_signature=7/8", b"time_signature=4/4&key=H+major"):
+        assert call(server, "POST", f"{path}/again", bad, FORM, cookie)[0] == 400
+
+    change = b"time_signature=2/4&key=A+major&title=Twinkle"
+    fixed_path = call(server, "POST", f"{path}/again", change, FORM, cookie)[1]["Location"]
+    fixed = wait_for(server, fixed_path, cookie)
+    assert fixed.status == "done", fixed.error
+    written = json.loads((fixed.directory / "summary.json").read_text())
+    assert (written["meter"]["time_signature"], written["key"], written["title"]) == ("2/4", "A major", "Twinkle")
+    assert fixed.options["again"] == "2/4; A major; new title"
+    home = call(server, "GET", "/", cookie=cookie)[2].decode()
+    assert "2/4; A major; new title, just now" in home  # the list tells the two apart
+
+    assert call(server, "POST", f"{path}/remove")[0] == 303 and job.directory.is_dir()  # not signed in
+    assert call(server, "POST", f"{path}/remove", cookie=cookie)[0] == 303
+    assert not job.directory.exists() and call(server, "GET", path, cookie=cookie)[0] == 404
+    assert call(server, "GET", f"{fixed_path}/pdf", cookie=cookie)[2].startswith(b"%PDF")  # it stands on its own
+
+
+def test_a_score_in_use_is_not_removed(server, tmp_path):
+    jobs = server.jobs
+    done = web.WebJob("a" * 12, "quick", "x", "x", tmp_path / ("a" * 12), {}, status="done")
+    again = web.WebJob("b" * 12, "again", "x", str(done.directory), tmp_path / ("b" * 12), {}, status="running")
+    done.directory.mkdir()
+    jobs._jobs.update({done.id: done, again.id: again})
+    with pytest.raises(ValueError, match="being written from this one"):
+        jobs.remove(done)
+    with pytest.raises(ValueError, match="stop it first"):
+        jobs.remove(again)
+    again.status = "done"
+    jobs.remove(done)
+    assert not done.directory.exists() and jobs.get(done.id) is None
+
+
+def test_a_running_job_can_be_stopped(server, monkeypatch):
+    def slow_job(job, monthly_limit):
+        for _ in range(400):
+            job.check()
+            time.sleep(0.05)
+
+    monkeypatch.setattr(web, "run_job", slow_job)
+    cookie = sign_in(server)
+    body, headers = multipart({"link": "Listen! https://youtu.be/abc?si=1"})  # as a phone shares it
+    path = call(server, "POST", "/jobs", body, headers, cookie)[1]["Location"]
+    wait_for(server, path, cookie, until=("running",))
+    page = call(server, "GET", path, cookie=cookie)[2].decode()
+    assert "<h1>YouTube video</h1>" in page and "https://youtu.be/abc?si=1" in page
+    assert call(server, "POST", f"{path}/stop", cookie=cookie)[0] == 303
+    job = wait_for(server, path, cookie, seconds=10)
+    assert job.status == "failed" and job.error == "You stopped this one."
+
+
+@pytest.mark.parametrize("text, link", [
+    ("https://youtu.be/abc", "https://youtu.be/abc"),
+    ("A song - https://www.youtube.com/watch?v=abc&t=3 via @x", "https://www.youtube.com/watch?v=abc&t=3"),
+    ("m.youtube.com/watch?v=abc", "https://m.youtube.com/watch?v=abc"),
+    ("notyoutube.com/watch", "notyoutube.com/watch"),
+])
+def test_the_link_is_found_in_what_a_phone_shares(text, link):
+    assert web._shared_link(text) == link
+
+
+def test_a_bad_time_is_explained_and_a_korean_one_is_read(server, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(web, "run_job", lambda job, limit: seen.update(job.options))
+    cookie = sign_in(server)
+    body, headers = multipart({"link": "https://youtu.be/abc", "start": "soon"})
+    status, _, page = call(server, "POST", "/jobs", body, headers, cookie)
+    assert status == 400 and b"Cannot read the time" in page
+    body, headers = multipart({"link": "https://youtu.be/abc", "start": "1분 30초", "end": "2m5s"})
+    assert call(server, "POST", "/jobs", body, headers, cookie)[0] == 303
+    deadline = time.time() + 10
+    while not seen and time.time() < deadline:
+        time.sleep(0.05)
+    assert (seen["start"], seen["end"]) == (90, 125)
+
+
+def test_the_page_speaks_korean(server, quick):
+    _, path, cookie = quick
+    phone = {"Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8"}
+    assert "비밀번호" in call(server, "GET", "/", headers=phone)[2].decode()
+    assert "비밀번호가 맞지 않아요." in call(server, "POST", "/login", b"password=guess", {**FORM, **phone})[2].decode()
+    moved = call(server, "POST", f"{path}/again", b"bar=2&beats=1", FORM, cookie)[1]["Location"]
+    assert wait_for(server, moved, cookie).status == "done"
+    kept = {"video", "sheet", "English", "Claude", "API", "MusicXML", "MuseScore", "Sibelius", "Dorico", "Finale",
+            "MIDI", "PDF", "https", "youtu", "be", "My", "little", "star"}
+    for where in ("/", path, moved):
+        page = call(server, "GET", where, headers=phone, cookie=cookie)[2].decode()
+        assert '<html lang="ko">' in page and 'data-words="{' in page
+        left = set(re.findall(r"[A-Za-z]{2,}", visible(page))) - kept
+        assert not left, f"{where}: still in English: {left}"
+        progress = html.unescape(" ".join(re.findall(r"<pre>(.*?)</pre>", page, re.DOTALL)))
+        assert not re.search("[A-Za-z]{3,}", progress.replace("My little star", "")), progress
+    assert "2마디부터 마디줄을 한 박 뒤로" in page
+    refused = call(server, "POST", f"{path}/again", b"bar=2&beats=4", {**FORM, **phone}, cookie)[2].decode()
+    assert "마디줄은 1박에서 3박까지 옮길 수 있어요." in refused
+    body, headers = multipart({})
+    page = call(server, "POST", "/jobs", body, {**headers, **phone}, cookie)[2].decode()
+    assert "영상 링크를 붙여 넣거나 녹음 파일을 골라 주세요." in page
+
+    # The link at the top changes it, and the choice outweighs the phone's language.
+    status, headers, _ = call(server, "GET", f"{path}?lang=en", headers=phone, cookie=cookie)
+    assert status == 303 and headers["Location"] == path
+    chosen = headers["Set-Cookie"].split(";")[0]
+    assert b"Make another" in call(server, "GET", path, headers=phone, cookie=f"{cookie}; {chosen}")[2]
+    assert call(server, "GET", "//evil.example/?lang=ko", cookie=cookie)[1]["Location"] == "/"
+
+
+def test_a_waiting_job_stops_at_once_and_leaves_the_queue(server, monkeypatch):
+    done = threading.Event()
+    monkeypatch.setattr(web, "run_job", lambda job, limit: done.wait(20))
+    cookie = sign_in(server)
+    body, headers = multipart({"link": "https://youtu.be/abc"})
+    paths = [call(server, "POST", "/jobs", body, headers, cookie)[1]["Location"]]
+    wait_for(server, paths[0], cookie, until=("running",))
+    paths += [call(server, "POST", "/jobs", body, headers, cookie)[1]["Location"] for _ in range(web.MAX_WAITING)]
+    assert call(server, "POST", "/jobs", body, headers, cookie)[0] == 400  # full
+    call(server, "POST", f"{paths[1]}/stop", cookie=cookie)
+    job = server.jobs.get(paths[1].rsplit("/", 1)[1])
+    assert job.status == "failed" and job.error == "You stopped this one."
+    assert call(server, "POST", f"{paths[1]}/remove", cookie=cookie)[0] == 303
+    assert call(server, "POST", "/jobs", body, headers, cookie)[0] == 303  # room again
+    done.set()
+    wait_for(server, paths[-1], cookie, until=("running", "failed", "done"), seconds=10)
+    assert not job.directory.exists()  # its turn passed without it
+
+
+def test_scores_keep_their_files_in_a_relative_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    folder = web.Path("jobs") / ("a" * 12)
+    folder.mkdir(parents=True)
+    (folder / "score.pdf").write_bytes(b"%PDF")
+    job = web.WebJob("a" * 12, "quick", "x", "x", folder, {}, status="done", files={"pdf": folder / "score.pdf"})
+    for _ in range(3):  # saved, loaded and saved again
+        web.save_job(job)
+        job = web.load_job(folder)
+        assert list(job.files) == ["pdf"]
+
+
+def test_an_upload_after_the_sign_in_ran_out_is_read_before_the_answer(server):
+    body, headers = multipart({"kind": "quick"}, ("long.wav", bytes(6_000_000)))
+    status, headers, _ = call(server, "POST", "/jobs", body, headers)  # a reset connection would raise
+    assert status == 303 and headers["Location"] == "/"
+
+
+@pytest.mark.parametrize("length, status", [("-1", 400), ("1e9", 400), ("150000000", 413)])
+def test_a_sign_in_cannot_send_more_than_a_password(server, length, status):
+    connection = http.client.HTTPConnection(*server.server_address[:2], timeout=10)
+    connection.putrequest("POST", "/login")
+    connection.putheader("Content-Length", length)
+    connection.endheaders()
+    assert connection.getresponse().status == status
+    connection.close()
+
+
+def test_an_empty_file_and_times_the_wrong_way_round_are_explained(server):
+    cookie = sign_in(server)
+    body, headers = multipart({"kind": "quick"}, ("empty.mp3", b""))
+    assert b"That file is empty" in call(server, "POST", "/jobs", body, headers, cookie)[2]
+    body, headers = multipart({"link": "https://youtu.be/abc", "start": "0:15", "end": "0:05"})
+    assert b"must be later than the start time" in call(server, "POST", "/jobs", body, headers, cookie)[2]
+
+
+def test_what_went_wrong_is_said_without_commands():
+    from video2sheet import piano, spending
+    from video2sheet.agent.make import NotSignedIn
+
+    full = OSError(28, "No space left on device")
+    for error in (full, NotSignedIn(), spending.LimitReached("--monthly-limit"), RuntimeError(piano.INSTALL_HINT)):
+        said = web._explain(error)
+        assert "--" not in said and "`" not in said and "Errno" not in said
+        assert said in web.strings.KOREAN
+
+
+def test_the_agents_own_words_are_not_half_translated():
+    web.strings.speak("ko")
+    try:
+        job = web.WebJob("a" * 12, "make", "x", "x", web.Path("x"), {}, status="done",
+                         headline="A waltz. Confidence: high. Cost: $0.42 at list prices.",
+                         notes=["Bar lines may be off later.", "Its last draft was saved, unreviewed."])
+        page = web._job_page(job, 0).decode()
+    finally:
+        web.strings.speak("en")
+    assert "Bar lines may be off later." in page and "마지막 초안을 저장했어요" in page
+    assert "A waltz. 확신: 높음. 비용: $0.42" in page
