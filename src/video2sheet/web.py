@@ -442,6 +442,10 @@ class Jobs:
             self._forget_recordings()
 
 
+AGENT_NOT_READY = ("The Claude agent is not set up on the computer that runs this page. Choose Quick, which works "
+                   "without it.")
+
+
 def _explain(error: BaseException) -> str:
     from . import piano, spending
     from .agent.make import NotSignedIn, explain
@@ -450,8 +454,7 @@ def _explain(error: BaseException) -> str:
     if isinstance(error, OSError) and error.errno == errno.ENOSPC:
         return DISK_FULL
     if isinstance(error, NotSignedIn):
-        return ("The Claude agent is not set up on the computer that runs this page. Choose Quick, which works "
-                "without it.")
+        return AGENT_NOT_READY
     if isinstance(error, spending.LimitReached):
         return "This month's limit for the Claude agent is used up. Choose Quick, or wait for next month."
     if str(error) == piano.INSTALL_HINT:
@@ -464,12 +467,15 @@ def _explain(error: BaseException) -> str:
         return str(error)
     try:
         import anthropic
-
-        api_error = isinstance(error, anthropic.AnthropicError)
     except ImportError:
-        api_error = False
-    if api_error:
-        return explain(error)
+        anthropic = None
+    if anthropic is not None and isinstance(error, anthropic.AnthropicError):
+        said = explain(error)
+        refused = (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError)
+        if isinstance(error, refused) or not isinstance(error, anthropic.APIError):
+            print(said, file=sys.stderr, flush=True)  # what to do about it is for the owner, not the reader
+            return AGENT_NOT_READY
+        return said
     if isinstance(error, RuntimeError):
         return str(error)
     return f"Something went wrong: {type(error).__name__}: {error}"
@@ -512,6 +518,8 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
                         f'{summary["key"]}, {meter["bpm"]:.0f} bpm, {summary["pages"]} page(s).')
         if options.get("again"):
             job.notes.append(f"Written again: {options['again']}.")
+        if summary.get("damaged"):
+            job.notes.append(pipeline.DAMAGED)
         job.notes.extend(_range_notes(summary["score"]))
         job.others = list(summary.get("other_meters", []))
         job.status = "done"
@@ -545,14 +553,14 @@ def run_job(job: WebJob, monthly_limit: float | None) -> None:
     job.check()
     # Stopping is left to `check`: once the agent has been stopped, what it still has to say may be written down.
     made = make(job.source, job.directory, wishes, options["budget"], job.log.append, monthly_limit=monthly_limit,
-                check=job.check)
+                check=job.check, called=options.get("file_name"))
     job.files = {k: v for k, v in made.files.items() if k in DOWNLOADS}
     keep_recording(job)
     cost = made.outcome.cost if made.outcome else None
     spent = f" Cost: ${cost:.2f} at list prices." if cost is not None else ""
     title = (made.job.settings or {}).get("title") if made.job else None
-    if title:
-        job.label = str(title)[:100]
+    if title or options.get("file_name"):
+        job.label = str(title or options["file_name"])[:100]
     if made.finished:
         done = made.job.finished
         job.headline = f"{done['summary']} Confidence: {done['confidence']}.{spent}"
@@ -684,6 +692,7 @@ mask-image:linear-gradient(90deg,#000 45%,transparent)}
 .state .glyph{fill:var(--rosin);flex:none}
 .notes{padding-left:1.1em;color:var(--moss)}
 a.go{margin-top:1.1em}
+#correct{scroll-margin-top:16rem}  /* below the player, which stays at the top */
 .player{position:sticky;top:0;z-index:2;margin:22px -18px 0;padding:12px 18px;background:var(--deep);
 box-shadow:0 16px 26px -20px rgba(0,0,0,.85)}
 .deck{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
@@ -777,13 +786,18 @@ _FOLLOW = """
     var foot = Math.min(view.innerHeight, window.innerHeight - at);
     var edge = boxes[now].map(function (box) { return box.getBoundingClientRect(); })
       .filter(function (size) { return size.height > 0; })[0];
-    if (!edge || foot - top < 60 || edge.top >= top && edge.bottom <= foot) return;
+    if (!edge || foot - top < 60) return;
+    if (edge.top >= top && edge.bottom <= foot) {
+      if (foot - top > window.innerHeight / 2) away = false;  // only a small push: keep following
+      return;
+    }
+    if (away) return;
     var by = edge.top - top - Math.max(8, Math.min(40, (foot - top - edge.height) / 3));
     var most = page.documentElement.scrollHeight - view.innerHeight;
     var inner = Math.max(-view.scrollY, Math.min(most - view.scrollY, by));
     view.scrollBy({top: inner, behavior: "smooth"});
     var writing = /^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName);
-    if (Math.abs(by - inner) > 1 && !away && !writing) window.scrollBy({top: by - inner, behavior: "smooth"});
+    if (Math.abs(by - inner) > 1 && !writing) window.scrollBy({top: by - inner, behavior: "smooth"});
   }
   function tick() {
     if (sound.ended) { running = false; mark(-1); return; }
@@ -1831,7 +1845,8 @@ class Handler(BaseHTTPRequestHandler):
             page = (_job_page(asked, 0, str(error)) if asked is not None and asked.status == "done"
                     else self._home(str(error)))
             return self._send(HTTPStatus.BAD_REQUEST, page)
-        return self._redirect(f"/jobs/{job.id}")
+        # A browser keeps the form's "#correct" in the new address unless it is given another.
+        return self._redirect(f"/jobs/{job.id}" + ("#top" if again else ""))
 
     def _again(self, job_id: str, body: bytes) -> WebJob:
         """A job that writes a finished quick job's score again, with one of the other placings

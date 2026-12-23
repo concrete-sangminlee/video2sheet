@@ -114,9 +114,13 @@ def model_for(choices: Choices) -> str:
     return choices.model
 
 
+DAMAGED = "The recording is damaged or breaks off, so part of the music may be missing."
+
+
 def hear(audio_path: Path, directory: Path, model: str, options, start: float | None = None,
-         end: float | None = None) -> tuple[list[Note], str]:
-    """The notes of a recording. One that breaks off or is damaged is mended by ffmpeg as far as it goes."""
+         end: float | None = None, damaged=lambda: None) -> tuple[list[Note], str]:
+    """The notes of a recording. One that breaks off or is damaged is mended by ffmpeg as far as it
+    goes, and `damaged` is called."""
     import soundfile
     from librosa.util.exceptions import ParameterError
 
@@ -126,6 +130,7 @@ def hear(audio_path: Path, directory: Path, model: str, options, start: float | 
         except soundfile.SoundFileError:
             mended = audio_module.decoded(audio_path, directory)
             if mended is not None:
+                damaged()
                 return transcribe(mended, model, options, start=start, end=end)
     except (ParameterError, soundfile.SoundFileError):  # samples that are not numbers, or no sense at all
         pass
@@ -144,8 +149,11 @@ def run(source: str, directory: Path, choices: Choices | None = None, log=lambda
     )
     title = choices.title or info.title
     log(f'Listening to "{title}" ({info.duration / 60:.1f} min)...')
+    broken: list[str] = []
     notes, model = hear(audio_path, directory, model_for(choices), options_for(choices.arrangement),
-                        choices.start, choices.end)
+                        choices.start, choices.end, lambda: broken.append(DAMAGED))
+    for warning in broken:
+        log(warning)
     if len(notes) < 8:
         raise audio_module.AudioError(
             "Almost no notes were found in this audio. It may be silent, speech, or percussion only."
@@ -154,7 +162,8 @@ def run(source: str, directory: Path, choices: Choices | None = None, log=lambda
     write_midi(notes, directory / "performance.mid")
 
     log(f"Found {len(notes)} notes with the {model} model. Working out the beat and key...")
-    heard = {"title": title, "uploader": info.uploader, "source": info.url, "model": model}
+    heard = {"title": title, "uploader": info.uploader, "source": info.url, "model": model,
+             "damaged": bool(broken)}
     return _write(notes, heard, directory, choices, log, check)
 
 
@@ -172,7 +181,7 @@ def rewrite(previous: Path, directory: Path, choices: Choices, log=lambda messag
     for name in ("notes.json", "performance.mid"):
         if (previous / name).is_file() and previous.resolve() != directory.resolve():
             shutil.copyfile(previous / name, directory / name)
-    heard = {key: summary.get(key) for key in ("title", "uploader", "source", "model")}
+    heard = {key: summary.get(key) for key in ("title", "uploader", "source", "model", "damaged")}
     if choices.title:
         heard["title"] = choices.title
     log(f"Writing the score again from the {len(notes)} notes heard before...")

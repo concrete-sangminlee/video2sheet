@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from .. import audio as audio_module
@@ -338,6 +338,8 @@ def _get_source_info(job: Job, arguments: dict) -> ToolResult:
             job.info = audio_module.video_info(job.source, job.cookies_from_browser, job.cookies)
         else:
             job.audio_path, job.info = audio_module.local_audio(job.source, job.directory)
+        if job.called:
+            job.info = replace(job.info, title=job.called)
     info = job.info.as_dict()
     if audio_module.is_url(job.source):
         info["kind"] = "video link"
@@ -357,9 +359,11 @@ def _transcribe(job: Job, arguments: dict) -> ToolResult:
         )
     audio_module.check_length(job.info.duration, job.max_minutes, start, end)
     part = "violin" if arguments.get("violin") else "piano"
-    from ..pipeline import hear
+    from ..pipeline import DAMAGED, hear
 
-    notes, model = hear(job.audio_path, job.directory, arguments.get("model", "auto"), options_for(part), start, end)
+    broken: list[str] = []
+    notes, model = hear(job.audio_path, job.directory, arguments.get("model", "auto"), options_for(part), start, end,
+                        lambda: broken.append(DAMAGED + " Say so in the caveats.\n\n"))
     if len(notes) < 8:
         return ToolResult(
             f"Only {len(notes)} notes were found. The audio may be silent, speech or percussion only; "
@@ -374,7 +378,7 @@ def _transcribe(job: Job, arguments: dict) -> ToolResult:
     job.meters, job.keys = analysis.meters, analysis.keys
     keys = ", ".join(f"{key.name} ({score:.2f})" for key, score in job.keys)
     return ToolResult(
-        f"Notes found with the {model} model:\n{json.dumps(summarize_notes(notes), indent=1)}\n\n"
+        "".join(broken) + f"Notes found with the {model} model:\n{json.dumps(summarize_notes(notes), indent=1)}\n\n"
         f"Rhythm readings, best first:\n{_readings(job)}\n\nLikely keys (fit from -1 to 1): {keys}"
     )
 

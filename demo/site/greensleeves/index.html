@@ -95,6 +95,7 @@ mask-image:linear-gradient(90deg,#000 45%,transparent)}
 .state .glyph{fill:var(--rosin);flex:none}
 .notes{padding-left:1.1em;color:var(--moss)}
 a.go{margin-top:1.1em}
+#correct{scroll-margin-top:16rem}  /* below the player, which stays at the top */
 .player{position:sticky;top:0;z-index:2;margin:22px -18px 0;padding:12px 18px;background:var(--deep);
 box-shadow:0 16px 26px -20px rgba(0,0,0,.85)}
 .deck{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
@@ -179,13 +180,18 @@ html:lang(ko) :not(.brand,.brand *,.word,.language),html:lang(ko) input::placeho
     var foot = Math.min(view.innerHeight, window.innerHeight - at);
     var edge = boxes[now].map(function (box) { return box.getBoundingClientRect(); })
       .filter(function (size) { return size.height > 0; })[0];
-    if (!edge || foot - top < 60 || edge.top >= top && edge.bottom <= foot) return;
+    if (!edge || foot - top < 60) return;
+    if (edge.top >= top && edge.bottom <= foot) {
+      if (foot - top > window.innerHeight / 2) away = false;  // only a small push: keep following
+      return;
+    }
+    if (away) return;
     var by = edge.top - top - Math.max(8, Math.min(40, (foot - top - edge.height) / 3));
     var most = page.documentElement.scrollHeight - view.innerHeight;
     var inner = Math.max(-view.scrollY, Math.min(most - view.scrollY, by));
     view.scrollBy({top: inner, behavior: "smooth"});
     var writing = /^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName);
-    if (Math.abs(by - inner) > 1 && !away && !writing) window.scrollBy({top: by - inner, behavior: "smooth"});
+    if (Math.abs(by - inner) > 1 && !writing) window.scrollBy({top: by - inner, behavior: "smooth"});
   }
   function tick() {
     if (sound.ended) { running = false; mark(-1); return; }
@@ -312,7 +318,7 @@ html:lang(ko) :not(.brand,.brand *,.word,.language),html:lang(ko) input::placeho
     if (frame.contentDocument && frame.contentDocument.readyState === "complete") ready();
   }
 })();
-</script><section class="sheet" id="correct"><h2>Bar lines in the wrong place?</h2><p class="hint">Write it again with the beats or bar lines placed another way. It takes a few seconds; nothing is downloaded again.</p><form method="post" action="/jobs/618b3d8cde70/again#correct"><button name="other" value="0" class="other">Bar lines one beat later</button><button name="other" value="1" class="other">6/8 at 120 bpm</button><button name="other" value="2" class="other">6/8 at 40 bpm</button></form><form method="post" action="/jobs/618b3d8cde70/again#correct"><p class="hint">Right at first, but out of step from some bar on (often after a long held note)? Move the bar lines from that bar on. Each line of the score starts with the number of its first bar.</p><div class="row"><div><label for="bar">From bar</label><input id="bar" name="bar" type="number" inputmode="numeric" min="0" max="8" required></div><div class="wide"><label for="beats">Bar lines</label><select id="beats" name="beats"><option value="1">one beat later</option><option value="-1">one beat earlier</option></select></div></div><button class="other">Write it again with these bar lines</button></form><h2>Something else to correct?</h2><p class="hint">Change what is wrong, and it is written again in a few seconds.</p><form method="post" action="/jobs/618b3d8cde70/again#correct"><div class="row"><div><label for="time_signature">Time signature</label><select id="time_signature" name="time_signature"><option value="2/4">2/4</option><option value="3/4">3/4</option><option value="4/4">4/4</option><option value="6/8" selected>6/8</option><option value="9/8">9/8</option><option value="12/8">12/8</option><option value="2/2">2/2</option><option value="3/8">3/8</option></select></div><div><label for="key">Key</label><select id="key" name="key"><option value="C major">C major</option><option value="G major">G major</option><option value="D major">D major</option><option value="A major">A major</option><option value="E major">E major</option><option value="B major">B major</option><option value="F# major">F# major</option><option value="F major">F major</option><option value="Bb major">Bb major</option><option value="Eb major">Eb major</option><option value="Ab major">Ab major</option><option value="Db major">Db major</option><option value="A minor" selected>A minor</option><option value="E minor">E minor</option><option value="B minor">B minor</option><option value="F# minor">F# minor</option><option value="C# minor">C# minor</option><option value="G# minor">G# minor</option><option value="D# minor">D# minor</option><option value="D minor">D minor</option><option value="G minor">G minor</option><option value="C minor">C minor</option><option value="F minor">F minor</option><option value="Bb minor">Bb minor</option></select></div></div><label for="title">Title</label><input id="title" name="title" type="text" maxlength="120" value="Greensleeves"><button class="other">Write it again</button></form></section><details class="files"><summary>Other files</summary><ul><li><a href="score.musicxml" download>MusicXML (open in MuseScore, Sibelius, Dorico, Finale)</a></li><li><a href="score.mid" download>MIDI of the score</a></li><li><a href="score.mp3" download>The score played back</a></li><li><a href="performance.mid" download>MIDI as played</a></li></ul></details><details><summary>Progress</summary><pre>Getting the audio...
+</script><details class="files"><summary>Other files</summary><ul><li><a href="score.musicxml" download>MusicXML (open in MuseScore, Sibelius, Dorico, Finale)</a></li><li><a href="score.mid" download>MIDI of the score</a></li><li><a href="score.mp3" download>The score played back</a></li><li><a href="performance.mid" download>MIDI as played</a></li></ul></details><details><summary>Progress</summary><pre>Getting the audio...
 Listening to &quot;Greensleeves&quot; (0.3 min)...
 Found 38 notes with the general model. Working out the beat and key...
 Writing the score: 6/8, A minor, 60 beats per minute...</pre></details></main></body></html>

@@ -20,6 +20,7 @@ class Job:
     cookies: str | None = None
     max_minutes: float = MAX_MINUTES
     max_builds: int = 12
+    called: str | None = None  # the name of a file whose name on this computer says nothing
 
     info: VideoInfo | None = None
     audio_path: Path | None = None

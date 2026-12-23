@@ -169,10 +169,12 @@ def main() -> None:
                 for key, file in FILES.items():
                     page = page.replace(f'"{path}/{key}"', f'"{files}{file}"')
                 # Writing it again and removing it need the server.
-                page = re.sub(r'<section class="sheet">.*?</section>|<details class="remove">.*?</details>', "", page,
-                              flags=re.DOTALL)
+                served = r'<section class="sheet" id="correct">.*?</section>|<details class="remove">.*?</details>'
+                page = re.sub(served, "", page, flags=re.DOTALL)
                 page = page.replace('<a class="go" href=', SCORE_NOTE[language] + '<a class="go" href=', 1)
                 page = in_the_other(relative(page, up, "../"), language, up, f"{slug}/")
+                if "/jobs/" in page:
+                    raise RuntimeError(f"The page of {slug} still has a link or a form that needs the server.")
                 (args.out / at / slug).mkdir(parents=True, exist_ok=True)
                 (args.out / at / slug / "index.html").write_text(page, encoding="utf-8")
             made[path] = slug

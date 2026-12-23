@@ -13,9 +13,9 @@ from video2sheet import audio, cli, render, sound
 from video2sheet.audio import AudioError, is_url, local_audio, parse_time
 from video2sheet.harmony import parse_key
 from video2sheet.notation import ScoreOptions, build_score
-from video2sheet.pipeline import Choices, analyze, hear, model_for, rewrite, run
+from video2sheet.pipeline import DAMAGED, Choices, analyze, model_for, rewrite, run
 from video2sheet.rhythm import constant_meter
-from video2sheet.transcribe import options_for, transcribe, transcribe_general
+from video2sheet.transcribe import transcribe, transcribe_general
 
 
 @pytest.fixture(scope="module")
@@ -73,16 +73,21 @@ def test_a_recording_that_breaks_off_is_still_heard(recording, tmp_path):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(recording), str(whole)], check=True)
     cut = tmp_path / "10:30.flac"
     cut.write_bytes(whole.read_bytes()[: whole.stat().st_size // 2])
-    notes, _ = hear(cut, tmp_path / "job", "general", options_for("violin"))
-    assert len(notes) > 8
+    said = []
+    result = run(str(cut), tmp_path / "job", Choices(arrangement="violin"), log=said.append)
+    assert DAMAGED in said and result.summary["damaged"]
 
 
-def test_missing_or_unreadable_files_are_explained(tmp_path):
+def test_missing_or_unreadable_files_are_explained(tmp_path, monkeypatch):
     with pytest.raises(AudioError, match="no file"):
         local_audio(str(tmp_path / "nothing.wav"), tmp_path)
     text = tmp_path / "notes.txt"
     text.write_text("not audio")
-    with pytest.raises(AudioError, match="could not be read"):
+    if shutil.which("ffmpeg"):
+        with pytest.raises(AudioError, match="could not be read"):
+            local_audio(str(text), tmp_path)
+    monkeypatch.setattr(audio.shutil, "which", lambda name: None)
+    with pytest.raises(AudioError, match="ffmpeg is needed"):
         local_audio(str(text), tmp_path)
 
 

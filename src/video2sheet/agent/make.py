@@ -111,12 +111,13 @@ def make(
     max_minutes: float = MAX_MINUTES,
     connect: Callable[[], object] = connect,
     check: Callable[[], None] = lambda: None,
+    called: str | None = None,
 ) -> Made:
     """Hand one transcription to the agent and save what it made.
 
     Raises AudioError for a missing file, NotSignedIn, spending.LimitReached, and the
     Claude API's own errors (see explain()). `check` may raise audio.Stopped to stop the agent:
-    the session is ended, and what it had written by then is saved.
+    the session is ended, and what it had written by then is saved. `called` is what an uploaded file was called.
     """
     from ..pipeline import export
     from . import provision
@@ -129,7 +130,7 @@ def make(
     if allowed < budget:
         log(f"Budget lowered to ${allowed:.2f} to stay within this month's limit of ${monthly_limit:.2f}.")
     job = Job(source=source, directory=directory, cookies_from_browser=cookies_from_browser, cookies=cookies,
-              max_minutes=max_minutes)
+              max_minutes=max_minutes, called=called)
     client = connect()
     config = provision.ensure(client, log)
     directory.mkdir(parents=True, exist_ok=True)

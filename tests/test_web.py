@@ -9,6 +9,7 @@ import re
 import threading
 import time
 import uuid
+from types import SimpleNamespace
 
 import pytest
 import soundfile
@@ -39,7 +40,10 @@ def call(server, method, path, body=b"", headers=None, cookie=None):
     response = connection.getresponse()
     data = response.read()
     connection.close()
-    return response.status, dict(response.getheaders()), data
+    found = dict(response.getheaders())
+    if "Location" in found:
+        found["Location"] = found["Location"].partition("#")[0]  # as a browser asks for it
+    return response.status, found, data
 
 
 def sign_in(server, password=PASSWORD):
@@ -777,3 +781,18 @@ def test_the_agents_own_words_are_not_half_translated():
         web.strings.speak("en")
     assert "Bar lines may be off later." in page and "마지막 초안을 저장했어요" in page
     assert "A waltz. 확신: 높음. 비용: $0.42" in page
+
+
+def test_the_demo_has_nothing_that_needs_the_server():
+    pages = list((web.Path(__file__).parents[1] / "demo" / "site").rglob("index.html"))
+    assert len(pages) == 10
+    for page in pages:
+        assert "/jobs/" not in page.read_text(encoding="utf-8"), page
+
+
+def test_a_refused_claude_sign_in_is_said_without_commands(capsys):
+    anthropic = pytest.importorskip("anthropic")
+    answer = SimpleNamespace(status_code=401, headers={}, request=None)
+    said = web._explain(anthropic.AuthenticationError("bad key", response=answer, body=None))
+    assert said == web.AGENT_NOT_READY and said in web.strings.KOREAN
+    assert "bad key" in capsys.readouterr().err  # the owner can still see why

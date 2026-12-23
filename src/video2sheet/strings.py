@@ -201,6 +201,8 @@ KOREAN = {
     "down": "아래로",
     "{count} note below the open G string was raised an octave.": "G현보다 낮은 음 {count}개를 한 옥타브 올렸어요.",
     "{count} notes below the open G string were raised an octave.": "G현보다 낮은 음 {count}개를 한 옥타브 올렸어요.",
+    "The recording is damaged or breaks off, so part of the music may be missing.":
+        "녹음이 손상됐거나 중간에 끊겨서 음악 일부가 빠졌을 수 있어요.",
     "Its last draft was saved, unreviewed.": "마지막 초안을 저장했어요. 검토는 하지 않았어요.",
     # its progress
     "Getting the audio...": "소리를 가져오는 중...",

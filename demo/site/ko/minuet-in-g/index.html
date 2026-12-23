@@ -95,6 +95,7 @@ mask-image:linear-gradient(90deg,#000 45%,transparent)}
 .state .glyph{fill:var(--rosin);flex:none}
 .notes{padding-left:1.1em;color:var(--moss)}
 a.go{margin-top:1.1em}
+#correct{scroll-margin-top:16rem}  /* below the player, which stays at the top */
 .player{position:sticky;top:0;z-index:2;margin:22px -18px 0;padding:12px 18px;background:var(--deep);
 box-shadow:0 16px 26px -20px rgba(0,0,0,.85)}
 .deck{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
@@ -179,13 +180,18 @@ html:lang(ko) :not(.brand,.brand *,.word,.language),html:lang(ko) input::placeho
     var foot = Math.min(view.innerHeight, window.innerHeight - at);
     var edge = boxes[now].map(function (box) { return box.getBoundingClientRect(); })
       .filter(function (size) { return size.height > 0; })[0];
-    if (!edge || foot - top < 60 || edge.top >= top && edge.bottom <= foot) return;
+    if (!edge || foot - top < 60) return;
+    if (edge.top >= top && edge.bottom <= foot) {
+      if (foot - top > window.innerHeight / 2) away = false;  // only a small push: keep following
+      return;
+    }
+    if (away) return;
     var by = edge.top - top - Math.max(8, Math.min(40, (foot - top - edge.height) / 3));
     var most = page.documentElement.scrollHeight - view.innerHeight;
     var inner = Math.max(-view.scrollY, Math.min(most - view.scrollY, by));
     view.scrollBy({top: inner, behavior: "smooth"});
     var writing = /^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName);
-    if (Math.abs(by - inner) > 1 && !away && !writing) window.scrollBy({top: by - inner, behavior: "smooth"});
+    if (Math.abs(by - inner) > 1 && !writing) window.scrollBy({top: by - inner, behavior: "smooth"});
   }
   function tick() {
     if (sound.ended) { running = false; mark(-1); return; }
@@ -312,7 +318,7 @@ html:lang(ko) :not(.brand,.brand *,.word,.language),html:lang(ko) input::placeho
     if (frame.contentDocument && frame.contentDocument.readyState === "complete") ready();
   }
 })();
-</script><section class="sheet" id="correct"><h2>마디줄이 안 맞나요?</h2><p class="hint">박이나 마디줄을 다르게 놓고 다시 써요. 몇 초면 되고, 다시 내려받지 않아요.</p><form method="post" action="/jobs/e1085a63ab84/again#correct"><button name="other" value="0" class="other">마디줄을 한 박 앞으로</button><button name="other" value="1" class="other">마디줄을 한 박 뒤로</button><button name="other" value="2" class="other">3/4, 1분에 60박</button></form><form method="post" action="/jobs/e1085a63ab84/again#correct"><p class="hint">처음엔 맞다가 어느 마디부터 어긋나나요? (길게 끄는 음 다음에 자주 그래요) 그 마디부터 마디줄을 옮기세요. 악보의 각 줄 앞에 첫 마디 번호가 있어요.</p><div class="row"><div><label for="bar">몇 번째 마디부터</label><input id="bar" name="bar" type="number" inputmode="numeric" min="1" max="8" required></div><div class="wide"><label for="beats">마디줄</label><select id="beats" name="beats"><option value="1">한 박 뒤로</option><option value="2">두 박 뒤로</option><option value="-1">한 박 앞으로</option><option value="-2">두 박 앞으로</option></select></div></div><button class="other">이 마디줄로 다시 쓰기</button></form><h2>다른 것을 고칠까요?</h2><p class="hint">틀린 것을 바꾸면 몇 초 안에 다시 써요.</p><form method="post" action="/jobs/e1085a63ab84/again#correct"><div class="row"><div><label for="time_signature">박자</label><select id="time_signature" name="time_signature"><option value="2/4">2/4</option><option value="3/4" selected>3/4</option><option value="4/4">4/4</option><option value="6/8">6/8</option><option value="9/8">9/8</option><option value="12/8">12/8</option><option value="2/2">2/2</option><option value="3/8">3/8</option></select></div><div><label for="key">조</label><select id="key" name="key"><option value="C major">다장조</option><option value="G major" selected>사장조</option><option value="D major">라장조</option><option value="A major">가장조</option><option value="E major">마장조</option><option value="B major">나장조</option><option value="F# major">올림바장조</option><option value="F major">바장조</option><option value="Bb major">내림나장조</option><option value="Eb major">내림마장조</option><option value="Ab major">내림가장조</option><option value="Db major">내림라장조</option><option value="A minor">가단조</option><option value="E minor">마단조</option><option value="B minor">나단조</option><option value="F# minor">올림바단조</option><option value="C# minor">올림다단조</option><option value="G# minor">올림사단조</option><option value="D# minor">올림라단조</option><option value="D minor">라단조</option><option value="G minor">사단조</option><option value="C minor">다단조</option><option value="F minor">바단조</option><option value="Bb minor">내림나단조</option></select></div></div><label for="title">제목</label><input id="title" name="title" type="text" maxlength="120" value="Minuet in G"><button class="other">다시 쓰기</button></form></section><details class="files"><summary>다른 파일</summary><ul><li><a href="../../minuet-in-g/score.musicxml" download>MusicXML (MuseScore, Sibelius, Dorico, Finale에서 열기)</a></li><li><a href="../../minuet-in-g/score.mid" download>악보의 MIDI</a></li><li><a href="../../minuet-in-g/score.mp3" download>악보를 연주한 소리</a></li><li><a href="../../minuet-in-g/performance.mid" download>연주 그대로의 MIDI</a></li></ul></details><details><summary>진행 과정</summary><pre>소리를 가져오는 중...
+</script><details class="files"><summary>다른 파일</summary><ul><li><a href="../../minuet-in-g/score.musicxml" download>MusicXML (MuseScore, Sibelius, Dorico, Finale에서 열기)</a></li><li><a href="../../minuet-in-g/score.mid" download>악보의 MIDI</a></li><li><a href="../../minuet-in-g/score.mp3" download>악보를 연주한 소리</a></li><li><a href="../../minuet-in-g/performance.mid" download>연주 그대로의 MIDI</a></li></ul></details><details><summary>진행 과정</summary><pre>소리를 가져오는 중...
 &quot;Minuet in G&quot; 듣는 중 (0.2분)...
 음 32개를 찾았어요 (모든 악기 모델). 박자와 조를 찾는 중...
 악보 쓰는 중: 3/4, 사장조, 1분에 120박...</pre></details></main></body></html>
