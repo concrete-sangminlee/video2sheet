@@ -65,12 +65,12 @@ uneven timing, missed notes and all; `benchmarks/folk.py`):
 | | Bar lines found | Time signature, tempo and bar lines right | Readable |
 | --- | --- | --- | --- |
 | the tune alone | 0.43 → 0.83 | 15% → 59% | 39% → 84% |
-| with simple chords under it | 0.83 → 0.99 | 57% → 92% | 89% → 100% |
+| with simple chords under it | 0.83 → 0.99 | 57% → 93% | 89% → 100% |
 
 The chords there are plainer than a real accompaniment, so expect less of a real one.
 Tunes in 6/8 gained the least, and their beats got a little worse: found 0.80 → 0.79 alone
-and 0.92 → 0.89 with chords, though more of their bar lines are right (0.42 → 0.78 and
-0.92 → 0.97).
+(with chords, 0.92 as before), though more of their bar lines are right (0.42 → 0.78 and
+0.92 → 0.99).
 
 Of the tune alone, 12 in a hundred became readable when a note held for four beats or more
 stopped putting the bars out of step (72% → 84%; in 4/4, 68% → 90%). The beat used to reach
