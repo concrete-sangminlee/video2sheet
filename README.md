@@ -458,12 +458,17 @@ video2sheet serve
 The first command asks for a password of your choosing, without showing it or keeping it
 in your shell's history. The second serves http://localhost:8000: a form for a link or an
 audio file, what to write it for (violin, piano or the melody) and the time signature if
-you know it, more options folded away, and the finished scores. If the bar lines of a quick score are in the wrong place, a tap
+you know it, more options folded away, and the finished scores. It is in Korean for a browser
+set to Korean and in English otherwise; a link at the top changes it (`strings.py` holds the
+words). A phone's own recordings (M4A, MOV, WebM) can be uploaded as they are. If the bar lines of a quick score are in the wrong place, a tap
 under it writes it again from the same notes with the beats or bar lines placed another
 way, in a few seconds. If they are right at first and go out of step later (often after a
 long held note), give the bar where that starts and how far to move them ("From bar 12:
 two beats later"); each line of the score starts with the number of its first bar. The
-held note is then written at its length in the bar with a fermata over it. Above the score
+held note is then written at its length in the bar with a fermata over it. A wrong time
+signature, key or title is put right the same way, a running job can be stopped, and a score
+can be removed with everything kept of it. On a narrow screen the score is engraved again on
+short lines that can be read without zooming; the PDF is always the full page. Above the score
 a player plays it as written and marks the bar being played, in the score and in a strip of
 its bars ("Bar 6 of 9"); tap a bar in either to play from there.
 Two buttons switch it between the score and the recording, and the other goes on from the

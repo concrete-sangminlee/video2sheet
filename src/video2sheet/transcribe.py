@@ -112,9 +112,12 @@ def _session():
 
 def load_audio(path: Path, start: float | None = None, end: float | None = None) -> np.ndarray:
     import librosa
+    import soundfile
 
     duration = None if end is None else end - (start or 0.0)
-    audio, _ = librosa.load(str(path), sr=SAMPLE_RATE, mono=True, offset=start or 0.0, duration=duration)
+    # Opened here and not by librosa: before 1.0 it reads what is left of a damaged file and does not say so.
+    with soundfile.SoundFile(str(path)) as file:
+        audio, _ = librosa.load(file, sr=SAMPLE_RATE, mono=True, offset=start or 0.0, duration=duration)
     return audio.astype(np.float32)
 
 
@@ -548,9 +551,9 @@ def transcribe(
     if model not in MODELS:
         raise ValueError(f"model must be one of {MODELS}, not {model!r}.")
     if start is not None or end is not None:
-        import librosa
+        import soundfile
 
-        length = float(librosa.get_duration(path=str(path)))
+        length = float(soundfile.info(str(path)).duration)
         if end is not None and end <= (start or 0.0):
             raise ValueError("The end time must be later than the start time.")
         if start is not None and start >= length:

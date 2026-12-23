@@ -65,7 +65,7 @@ that works from any phone, for free.
    ```
 
    Open `.env` in a text editor and fill it in: the page password (a new one, used
-   nowhere else), and, only if you want the Claude agent on the page, your API key.
+   nowhere else, between the two quotes), and, only if you want the Claude agent on the page, your API key.
    `V2S_INSTRUMENT=violin` makes the page write violin parts unless told otherwise
    (`piano` and `melody` are the other choices). The file stays on this computer: git
    ignores it, so it never goes into the repository. Do not put it in a synced folder.
@@ -95,7 +95,11 @@ that works from any phone, for free.
    home screen: on an iPhone, Safari's Share button → *Add to Home Screen*; on Android,
    Chrome's ⋮ menu → *Add to Home screen*. From then on: tap the icon, paste the YouTube
    link, press **Make the score**, and open the PDF when it is ready (about a minute
-   for a short piece).
+   for a short piece). The page is in Korean on a phone set to Korean and in English
+   otherwise; the link at the top changes it.
+
+If YouTube refuses a video, the page says so: record the music with the phone (a voice memo
+or a video will do) and upload that file instead.
 
 When video links stop working (YouTube changes often, and its downloader follows within
 days), fetch the newest downloader:

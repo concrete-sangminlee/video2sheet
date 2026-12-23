@@ -10,6 +10,7 @@ import base64
 import time
 from dataclasses import dataclass, field
 
+from ..audio import Stopped
 from .job import Job
 from .tools import ToolResult, run_tool
 
@@ -83,9 +84,11 @@ def run_session(
     budget_dollars: float,
     log=lambda message: None,
     started=lambda session_id: None,
+    check=lambda: None,
 ) -> Outcome:
     """Drive a session to its end. Returns how it ended; the score itself is in `job`.
-    `started` is told the session's id as soon as it exists."""
+    `started` is told the session's id as soon as it exists; `check` is called before each
+    event is handled and raises Stopped when the person wants no more of it."""
     session = client.beta.sessions.create(
         agent={"type": "agent", "id": config["agent_id"], "version": config["agent_version"]},
         environment_id=config["environment_id"],
@@ -105,6 +108,7 @@ def run_session(
         event_id = getattr(event, "id", None)
         if event_id in seen:
             return False
+        check()
         seen.add(event_id)
         if event.type == "agent.message":
             text = "".join(block.text for block in event.content if block.type == "text").strip()
@@ -181,7 +185,7 @@ def run_session(
 
     try:
         drive()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, Stopped):
         # The session lives on Anthropic's side; stop it there too rather than leave it waiting.
         outcome.stop_reason = "interrupted"
         try:

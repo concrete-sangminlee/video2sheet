@@ -38,17 +38,25 @@ TUNES = {  # benchmark piece -> title on the page
 }
 FILES = {"pdf": "score.pdf", "html": "score.html", "audio": "score.mp3", "original": "original.mp3",
          "musicxml": "score.musicxml", "midi": "score.mid", "performance_midi": "performance.mid"}
+LANGUAGES = {"en": "", "ko": "ko/"}  # language -> the folder its pages are in
 REPOSITORY = "https://github.com/concrete-sangminlee/video2sheet"
-NOTE = (
+NOTE = {"en": (
     '<p class="demo">This copy of the page has no server, so the form does nothing. The scores below '
     "are what the page wrote, given the time signature, from recordings its own violin played (YouTube cannot be "
     f'downloaded where this was built). To make your own, run the page yourself: <a href="{REPOSITORY}'
     '#the-web-page">how</a>.</p>'
-)
-SCORE_NOTE = (
+), "ko": (
+    '<p class="demo">이 페이지는 구경하는 데모라서 아래 양식은 동작하지 않아요. 아래 악보는 이 페이지의 바이올린이 '
+    "연주한 녹음을 듣고 박자만 알려 준 채 실제로 쓴 것이에요 (이곳에서는 유튜브를 내려받을 수 없어요). 직접 만들려면 "
+    f'페이지를 실행하세요: <a href="{REPOSITORY}#the-web-page">방법</a>.</p>'
+)}
+SCORE_NOTE = {"en": (
     '<p class="demo">A demo: the recording was played by the page\'s own violin from the tune\'s notes, '
     "and the score is what the page wrote from it, given the time signature, unedited.</p>"
-)
+), "ko": (
+    '<p class="demo">데모예요. 녹음은 이 페이지의 바이올린이 연주했고, 악보는 그 녹음을 듣고 박자만 알려 준 채 쓴 '
+    "그대로예요.</p>"
+)}
 STYLE = (".demo{color:var(--paper);font-style:italic;margin:.2em 0 1em}.demo a{color:var(--rosin)}"
          "form[inert]{opacity:.55}")
 
@@ -98,13 +106,19 @@ class Client:
         return headers["Location"]
 
 
-def relative(page: str, up: str) -> str:
-    """Links to the page's own fonts, icons and home, from a page `up` ("" or "../") below the top."""
-    page = page.replace('url(/assets/', f"url({up}assets/").replace('href="/assets/', f'href="{up}assets/')
+def relative(page: str, up: str, home: str) -> str:
+    """Links to the page's own fonts and icons, `up` ("" or "../"...) from here, and to its home page."""
+    page = page.replace("url(/assets/", f"url({up}assets/").replace('href="/assets/', f'href="{up}assets/')
     for name in ("manifest.webmanifest", "icon-192.png", "apple-touch-icon.png"):
         page = page.replace(f'href="/{name}"', f'href="{up}{name}"')
     page = re.sub(r'<form method="post" action="/logout">.*?</form>', "", page)  # nobody signs in here
-    return page.replace('href="/"', f'href="{up or "./"}"').replace("</style>", STYLE + "</style>", 1)
+    return page.replace('href="/"', f'href="{home}"').replace("</style>", STYLE + "</style>", 1)
+
+
+def in_the_other(page: str, language: str, up: str, where: str) -> str:
+    """The link at the top to the same page in the other language."""
+    other = next(one for one in LANGUAGES if one != language)
+    return page.replace(f'href="?lang={other}"', f'href="{up + LANGUAGES[other] + where}"')
 
 
 def main() -> None:
@@ -146,25 +160,37 @@ def main() -> None:
             slug = name.replace("_", "-")
             folder = args.out / slug
             folder.mkdir()
-            page = client.request("GET", path)[2].decode()
             for key, file in FILES.items():
                 if key in job.files:
                     (folder / file).write_bytes(client.request("GET", f"{path}/{key}")[2])
-                page = page.replace(f'"{path}/{key}"', f'"{file}"')
-            page = re.sub(r'<section class="sheet"><h2>Bar lines in the wrong place\?</h2>.*?</section>', "", page,
-                          flags=re.DOTALL)  # writing it again needs the server
-            page = page.replace('<a class="go" href=', SCORE_NOTE + '<a class="go" href=', 1)
-            (folder / "index.html").write_text(relative(page, "../"), encoding="utf-8")
+            for language, at in LANGUAGES.items():
+                files, up = f"../../{slug}/" if at else "", "../../" if at else "../"
+                page = client.request("GET", path, headers={"Accept-Language": language})[2].decode()
+                for key, file in FILES.items():
+                    page = page.replace(f'"{path}/{key}"', f'"{files}{file}"')
+                # Writing it again and removing it need the server.
+                served = r'<section class="sheet" id="correct">.*?</section>|<details class="remove">.*?</details>'
+                page = re.sub(served, "", page, flags=re.DOTALL)
+                page = page.replace('<a class="go" href=', SCORE_NOTE[language] + '<a class="go" href=', 1)
+                page = in_the_other(relative(page, up, "../"), language, up, f"{slug}/")
+                if "/jobs/" in page:
+                    raise RuntimeError(f"The page of {slug} still has a link or a form that needs the server.")
+                (args.out / at / slug).mkdir(parents=True, exist_ok=True)
+                (args.out / at / slug / "index.html").write_text(page, encoding="utf-8")
             made[path] = slug
             print(f"{name}: {job.headline}")
 
-        home = client.request("GET", "/")[2].decode()
-        home = home.replace('<form class="sheet" method="post" action="/jobs" enctype="multipart/form-data">',
-                            f'{NOTE}<form class="sheet" inert>', 1)
-        home = re.sub(r'<p class="small">The agent has spent.*?</p>', "", home)
-        for path, slug in made.items():
-            home = home.replace(f'href="{path}"', f'href="{slug}/"')
-        (args.out / "index.html").write_text(relative(home, ""), encoding="utf-8")
+        for language, at in LANGUAGES.items():
+            up = "../" if at else ""
+            home = client.request("GET", "/", headers={"Accept-Language": language})[2].decode()
+            home = re.sub(r'<form class="sheet" id="new"[^>]*>', f'{NOTE[language]}<form class="sheet" id="new" inert>',
+                          home, count=1)
+            home = re.sub(r"<script>.*?</script>", "", home, flags=re.DOTALL)  # it only sends the form
+            home = re.sub(r'<p class="small">.*?</p>|<span class="about">.*?</span>', "", home)  # spending, ages
+            for path, slug in made.items():
+                home = home.replace(f'href="{path}"', f'href="{slug}/"')
+            (args.out / at / "index.html").write_text(in_the_other(relative(home, up, "./"), language, up, ""),
+                                                      encoding="utf-8")
         for name in web.FONTS:
             shutil.copy(web.ASSETS / name, args.out / "assets" / name)
         shutil.copy(web.ASSETS / "GUST-FONT-LICENSE.txt", args.out / "assets")

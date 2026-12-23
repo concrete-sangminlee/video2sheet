@@ -1,5 +1,8 @@
 import json
 import re
+import shutil
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -10,7 +13,7 @@ from video2sheet import audio, cli, render, sound
 from video2sheet.audio import AudioError, is_url, local_audio, parse_time
 from video2sheet.harmony import parse_key
 from video2sheet.notation import ScoreOptions, build_score
-from video2sheet.pipeline import Choices, analyze, model_for, rewrite, run
+from video2sheet.pipeline import DAMAGED, Choices, analyze, model_for, rewrite, run
 from video2sheet.rhythm import constant_meter
 from video2sheet.transcribe import transcribe, transcribe_general
 
@@ -27,6 +30,13 @@ def test_times_and_links_are_read():
     assert parse_time("1:30") == 90
     assert parse_time("1:02:03") == 3723
     assert parse_time(None) is None
+    for text in ("1분 30초", "1분 30", "1m30s", "1M30", "\uff11\uff1a\uff13\uff10", "90초", " 90 "):
+        assert parse_time(text) == 90, text
+    assert parse_time("1시간 2분") == 3720
+    began = time.monotonic()
+    with pytest.raises(AudioError):
+        parse_time("1h" + " " * 50000 + "1x")  # must not take the time to try every way to split the spaces
+    assert time.monotonic() - began < 1
     with pytest.raises(AudioError):
         parse_time("soon")
     assert is_url("https://www.youtube.com/watch?v=abc")
@@ -38,15 +48,47 @@ def test_download_problems_are_explained():
     assert "--cookies-from-browser" in str(blocked)
     assert "ffmpeg" in str(audio._explain(Exception("ERROR: ffprobe and ffmpeg not found")))
     assert "private" in str(audio._explain(Exception("ERROR: Private video"))).lower()
+    assert isinstance(blocked, audio.Refused)
+    assert "disk" in str(audio._explain(Exception("ERROR: [Errno 28] No space left on device")))
+    silent = "ERROR: Postprocessing: WARNING: unable to obtain file audio codec with ffprobe"
+    assert "no audio" in str(audio._explain(Exception(silent)))
 
 
-def test_missing_or_unreadable_files_are_explained(tmp_path):
+def test_only_the_part_asked_for_counts_towards_the_limit():
+    audio.check_length(7200, 15, start=600, end=900)
+    for part, said in (({}, "120 minutes"), ({"start": 600}, "limit is 15"), ({"start": 90, "end": 60}, "later than"),
+                       ({"start": 8000}, "2:00:00|120:00 long")):
+        with pytest.raises(AudioError, match=said):
+            audio.check_length(7200, 15, **part)
+
+
+def test_korean_file_names_get_their_own_folders():
+    assert cli._folder_name("비발디 겨울.m4a") == "비발디-겨울"
+    assert cli._folder_name("My_Song (1).mp3") == "my-song-1" and cli._folder_name("--.mp3") == "score"
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_a_recording_that_breaks_off_is_still_heard(recording, tmp_path):
+    whole = tmp_path / "whole.flac"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(recording), str(whole)], check=True)
+    cut = tmp_path / "10:30.flac"
+    cut.write_bytes(whole.read_bytes()[: whole.stat().st_size // 2])
+    said = []
+    result = run(str(cut), tmp_path / "job", Choices(arrangement="violin"), log=said.append)
+    assert DAMAGED in said and result.summary["damaged"]
+
+
+def test_missing_or_unreadable_files_are_explained(tmp_path, monkeypatch):
     with pytest.raises(AudioError, match="no file"):
-        local_audio(str(tmp_path / "nothing.wav"))
+        local_audio(str(tmp_path / "nothing.wav"), tmp_path)
     text = tmp_path / "notes.txt"
     text.write_text("not audio")
-    with pytest.raises(AudioError, match="could not be read"):
-        local_audio(str(text))
+    if shutil.which("ffmpeg"):
+        with pytest.raises(AudioError, match="could not be read"):
+            local_audio(str(text), tmp_path)
+    monkeypatch.setattr(audio.shutil, "which", lambda name: None)
+    with pytest.raises(AudioError, match="ffmpeg is needed"):
+        local_audio(str(text), tmp_path)
 
 
 def test_general_model_hears_the_tune(recording):
@@ -123,7 +165,7 @@ def test_whole_job_writes_every_file(recording, tmp_path):
     # The page marks the bar being played: one start time in the sound for each bar drawn.
     starts = json.loads(sound.bars_file(result.files["audio"]).read_text())["bar_starts_s"]
     drawn = result.files["html"].read_text().count('class="measure"')
-    assert len(starts) == drawn == summary["score"]["measures"] and starts == sorted(starts) and starts[0] == 0
+    assert 2 * len(starts) == drawn == 2 * summary["score"]["measures"] and starts == sorted(starts) and starts[0] == 0
     assert summary["title"] == "Twinkle Twinkle"
     assert summary["key"] == "C major"
     assert summary["meter"]["time_signature"] in ("4/4", "2/4")
@@ -462,3 +504,14 @@ def test_a_long_title_stays_on_the_page(title):
     assert len(lines) == (1 if title == "Twinkle" else 2) and size >= 430
     assert all(render._width(line) * size <= 19000 for line in lines)
     assert render._title_lines("word " * 200)[0][1].endswith("…")
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@pytest.mark.parametrize("name", ["memo.m4a", "clip.mov", "clip.webm"])
+def test_a_phones_recordings_are_read(recording, tmp_path, name):
+    phone = tmp_path / name
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(recording), str(phone)], check=True)
+    path, info = local_audio(str(phone), tmp_path / "job")
+    assert path.name == "audio.decoded.wav" and path.parent == tmp_path / "job"
+    assert info.title == phone.stem.title()
+    assert info.duration == pytest.approx(local_audio(str(recording), tmp_path)[1].duration, abs=0.2)

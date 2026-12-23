@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import sys
+import unicodedata
 from pathlib import Path
 
 from . import __version__, spending
@@ -15,7 +16,7 @@ from .audio import MAX_MINUTES, AudioError, parse_time
 
 def _folder_name(source: str) -> str:
     name = Path(source).stem if not re.match(r"^https?://", source) else re.sub(r"^https?://", "", source)
-    name = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").lower()
+    name = re.sub(r"[\W_]+", "-", unicodedata.normalize("NFC", name)).strip("-").lower()
     return name[:50] or "score"
 
 
@@ -262,7 +263,10 @@ def _quick(args: argparse.Namespace) -> int:
         reading=args.reading - 1,
         move=args.move_bars,
     )
-    result = run(args.source, directory, choices, log=lambda message: print(message, file=sys.stderr))
+    try:
+        result = run(args.source, directory, choices, log=lambda message: print(message, file=sys.stderr))
+    finally:
+        (directory / "audio.decoded.wav").unlink(missing_ok=True)  # only for listening to the file; it is large
     summary = result.summary
     print(f'\n"{summary["title"]}": {summary["score"]["measures"]} bars, {summary["meter"]["time_signature"]}, '
           f'{summary["key"]}, {summary["meter"]["bpm"]:.0f} bpm, {summary["pages"]} page(s)')
@@ -331,6 +335,10 @@ def main(argv: list[str] | None = None) -> int:
             return _get_violin(args)
     except (AudioError, ValueError, RuntimeError) as error:
         print(f"video2sheet: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        where = f" ({error.filename})" if error.filename else ""
+        print(f"video2sheet: {error.strerror or error}{where}.", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("Stopped.", file=sys.stderr)
