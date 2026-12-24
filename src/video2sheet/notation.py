@@ -686,7 +686,7 @@ def arrange(notes: list[Note], meter: Meter, options: ScoreOptions) -> tuple[lis
                 for (start, members), threshold in zip(ordered, thresholds, strict=True)
             ]
             source = [(start, members) for start, members in reach if members] or source
-            top = _without_dips(_skyline(source, part), ordered, meter.beat_quarters)
+            top = _without_dips(_skyline(source, part, alone), ordered, meter.beat_quarters)
             top = _without_early_entries(top, ordered)
             top = _without_notes_under_joins(top, ordered)
         else:
@@ -778,13 +778,15 @@ def _bars(events: list[Event], origin: Fraction, pickup: Fraction, count: int, m
     return out
 
 
-def _skyline(onsets: list[tuple[Fraction, list]], part: Fraction) -> list[tuple[Fraction, list]]:
+def _skyline(onsets: list[tuple[Fraction, list]], part: Fraction, alone: bool = False) -> list[tuple[Fraction, list]]:
     """One line through the onsets: the highest note of each, except where the line's note
-    is still plainly held and everything new is lower (the accompaniment moving under it)."""
+    is still plainly held and everything new is lower (the accompaniment moving under it). Where
+    the line is `alone` nothing moves under it: its last note only rings on, in the room or on
+    its string, and a lower note is the line's next one."""
     line: list[tuple[Fraction, list]] = []
     for start, members in onsets:
         top = max(members, key=lambda m: m[1].pitch)
-        if line:
+        if line and not alone:
             end, note = line[-1][1][0]
             now = min(m[1].start for m in members)
             if top[1].pitch < note.pitch and end - start >= part and note.end - now >= _HOLD_SECONDS:

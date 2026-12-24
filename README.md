@@ -115,7 +115,7 @@ the Opus audio coding a video site stores:
 | violin with piano | 91% | 94% | 2% | 92% | 10 / 11 |
 | violin alone | 93% | 98% | 0% | 96% | 7 / 11 |
 | violin with piano, in a room | 84% | 88% | 8% | 83% | 10 / 11 |
-| violin alone, in a room | 85% | 89% | 1% | 85% | 9 / 11 |
+| violin alone, in a room | 85% | 93% | 1% | 90% | 9 / 11 |
 
 A violin alone gives the beat little to hold on to (no bass, no chords). Its bar lines
 often still need `--time` and `--bpm`, and even then they land in the wrong place in 3 of
@@ -153,9 +153,9 @@ in a row, both written right, that stand as many beats apart as in the score:
 | | Violin notes heard | Written with the right pitch and place | Written notes not the violin's | Rhythm right | Bar lines right (F) | After one tap | And two moves from a bar on |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | violin with three winds | 80% | 87% | 27% | 73% | 0.30 | 0.43 | 0.59 |
-| violin alone | 88% | 95% | 6% | 81% | 0.41 | 0.44 | 0.61 |
+| violin alone | 88% | 96% | 6% | 81% | 0.41 | 0.44 | 0.61 |
 | with three winds, in a room | 73% | 79% | 27% | 76% | 0.26 | 0.39 | 0.55 |
-| alone, in a room | 80% | 82% | 5% | 82% | 0.30 | 0.41 | 0.68 |
+| alone, in a room | 80% | 90% | 4% | 83% | 0.30 | 0.41 | 0.68 |
 
 A note that stands alone a sixteenth after or before a beat, and was played nearer to the beat
 than that, is now written on it: a violin entering late after a breath gave a sixteenth rest
@@ -168,6 +168,17 @@ every line ends on a fermata: alone in a room the rhythm got better (69% → 79%
 lines worse (0.41 → 0.30), with the winds the rhythm got worse (71% → 66%) and the bar lines a
 little worse (0.32 → 0.30, in a room 0.30 → 0.26). With ten pieces, one or two that fall the
 other way after their first fermata move these averages by that much.
+
+Over an accompaniment, a lower note that starts while the violin's note is still held is the
+accompaniment's. The same was assumed of a violin alone, whose last note rings on in the room:
+the next note, if lower, was left out, and often it was the long last note of a phrase. Every
+note left out that way in the recordings looked at had really been played. A violin alone now keeps
+them: in a room, written with the right pitch and place 82% → 90% on the chorales (84% → 91% on
+the held-out half) and 89% → 93% in the violin benchmark, right length 85% → 90%; clean, 95% → 96%
+on the chorales. Broken chords, whose notes ring on across the strings, are now told to be one line
+too, because nearly every attack in them is a single note (97% or more alone, 93% at most in
+MAESTRO's 1,276 piano performances). With other instruments nothing changed. What got worse is within a note or two:
+the chorales' rhythm alone 80.8% → 80.5%, and stray notes alone in a room 3.2% → 3.4% on the held-out half.
 
 The notes of a violin alone hold up: nine in ten are written with the right pitch in the
 right place. Under winds that play in the violin's own register and attack with it,

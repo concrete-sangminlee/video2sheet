@@ -189,8 +189,11 @@ def attack_features(times: np.ndarray, pitches: list[list[int]], notes: list[Not
 def single_line(pitches: list[list[int]], notes: list[Note]) -> bool:
     """Whether the music is one line, as a violin, flute or voice alone plays it: most attacks
     are one note, and two notes seldom sound together (leaving out each note's ringing tail).
-    Of 468 piano performances none passes; a transcribed violin alone does."""
-    if not pitches or np.mean([len(p) == 1 for p in pitches]) < 0.8:
+    They may do so more where nearly every attack is one note: across the strings, and in a room,
+    a violin's notes ring on under the next ones. Of 1,276 piano performances one passes, and in none
+    are more than 93% of the attacks one note; a transcribed violin alone passes."""
+    one = float(np.mean([len(p) == 1 for p in pitches])) if pitches else 0.0
+    if one < 0.8:
         return False
     kept = [n for n in notes if n.end - _RING > n.start]
     if not kept:
@@ -200,7 +203,7 @@ def single_line(pitches: list[list[int]], notes: list[Note]) -> bool:
     sounding = np.cumsum([step for _, step in events])[:-1]
     spans = np.diff(times)
     heard = spans[sounding >= 1].sum()
-    return bool(heard <= 0 or spans[sounding >= 2].sum() < 0.2 * heard)
+    return bool(heard <= 0 or spans[sounding >= 2].sum() < (0.35 if one >= 0.95 else 0.2) * heard)
 
 
 @lru_cache(maxsize=1)

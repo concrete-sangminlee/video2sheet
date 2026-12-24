@@ -3,6 +3,9 @@
 # Set the secrets in the Space's settings (see docs/deploy.md); none belong in this file.
 FROM python:3.12-slim
 
+# pip gives up on a server that is silent for 15 seconds, which ends the whole build.
+ENV PIP_DEFAULT_TIMEOUT=100 PIP_RETRIES=10
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg fonts-liberation fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
