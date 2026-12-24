@@ -334,6 +334,31 @@ def test_a_note_under_the_join_of_two_violin_notes_is_not_the_violins():
     assert line([*own, bass]) == [(74,), (67,), (76,)]
 
 
+def test_a_violin_alone_keeps_a_low_note_under_the_last_ones_ringing():
+    """In a room the note before rings on under the next. Over an accompaniment a lower note under
+    a held one is the accompaniment's; alone it is the line's own."""
+    phrase = [Note(0.0, 0.5, 71, 100), Note(0.5, 1.0, 72, 100), Note(1.0, 1.9, 71, 100), Note(1.5, 4.0, 67, 100)]
+    meter = constant_meter(phrase, 120, "4/4", 0.0)
+
+    def line(notes: list[Note]) -> list[tuple[int, ...]]:
+        staves, _ = notation.arrange(notes, meter, ScoreOptions(arrangement="violin"))
+        return [e.pitches for e in staves[0]]
+
+    assert line(phrase) == [(71,), (72,), (71,), (67,)]
+    assert line([*phrase[:3], Note(1.5, 1.8, 67, 100)]) == [(71,), (72,), (71,), (67,)]  # and a quick one
+    chords = [Note(t, t + 0.9, p, 80) for t in (0.0, 1.0, 2.0, 3.0) for p in (43, 47)]
+    assert line([*phrase, *chords]) == [(71,), (72,), (71,)]
+
+
+def test_a_violins_broken_chords_are_its_own_though_the_strings_ring_on():
+    """Every note is played after the one before, and the top one rings on under the next two."""
+    chord = [67, 71, 74, 79, 74, 71] * 4
+    notes = [Note(0.25 * k, 0.25 * k + (0.75 if p == 79 else 0.32), p, 90) for k, p in enumerate(chord)]
+    meter = constant_meter(notes, 120, "3/4", 0.0)
+    staves, _ = notation.arrange(notes, meter, ScoreOptions(arrangement="violin"))
+    assert [p for e in staves[0] for p in e.pitches] == chord
+
+
 def test_pages_engrave_in_any_thread(tmp_path):
     """The web page engraves in its job thread; the fonts must be found there and after."""
     import threading
