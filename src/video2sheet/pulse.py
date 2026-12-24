@@ -190,8 +190,8 @@ def single_line(pitches: list[list[int]], notes: list[Note]) -> bool:
     """Whether the music is one line, as a violin, flute or voice alone plays it: most attacks
     are one note, and two notes seldom sound together (leaving out each note's ringing tail).
     They may do so more where nearly every attack is one note: across the strings, and in a room,
-    a violin's notes ring on under the next ones. Of 468 piano performances none passes, and none
-    comes near one note in nearly every attack; a transcribed violin alone does."""
+    a violin's notes ring on under the next ones. Of 1,276 piano performances one passes, and in none
+    are more than 93% of the attacks one note; a transcribed violin alone passes."""
     one = float(np.mean([len(p) == 1 for p in pitches])) if pitches else 0.0
     if one < 0.8:
         return False
